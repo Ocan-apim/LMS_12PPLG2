@@ -10,6 +10,9 @@ import {
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { User } from "@/models";
+import { ensureUserEmailIndex } from "@/models/User";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET(req: Request) {
   const { error } = await requireRole("admin");
@@ -121,6 +124,7 @@ export async function POST(req: Request) {
 
   try {
     await connectDB();
+    await ensureUserEmailIndex();
     const body = await req.json();
 
     const {
@@ -131,24 +135,44 @@ export async function POST(req: Request) {
       password,
       role,
       nip,
+      nis,
       nisn,
       phone,
       tahunBergabung,
     } = body;
 
-    if (!name || !email || !role) {
+    const isStudentRole = role === "siswa";
+    const rawEmail =
+      email !== undefined && email !== null ? String(email).trim().toLowerCase() : "";
+
+    if (!name || !role || (!isStudentRole && !rawEmail)) {
       return NextResponse.json(
-        { success: false, message: "Nama, email, dan role wajib diisi" },
+        {
+          success: false,
+          message: isStudentRole
+            ? "Nama dan role wajib diisi"
+            : "Nama, email, dan role wajib diisi",
+        },
         { status: 400 }
       );
     }
 
-    const existing = await User.findOne({ email: email.toLowerCase().trim() });
-    if (existing) {
-      return NextResponse.json(
-        { success: false, message: "Email sudah digunakan" },
-        { status: 400 }
-      );
+    let normalizedEmail: string | undefined;
+    if (rawEmail.length > 0) {
+      if (!EMAIL_REGEX.test(rawEmail)) {
+        return NextResponse.json(
+          { success: false, message: "Format email tidak valid" },
+          { status: 400 }
+        );
+      }
+      const existing = await User.findOne({ email: rawEmail });
+      if (existing) {
+        return NextResponse.json(
+          { success: false, message: "Email sudah digunakan" },
+          { status: 400 }
+        );
+      }
+      normalizedEmail = rawEmail;
     }
 
     if (nip && nip.trim()) {
@@ -212,7 +236,7 @@ export async function POST(req: Request) {
 
     const user = await User.create({
       name: name.trim(),
-      email: email.toLowerCase().trim(),
+      ...(normalizedEmail ? { email: normalizedEmail } : {}),
       password: hashedPassword,
       role,
       loginUsername: resolvedUsername,
@@ -220,7 +244,8 @@ export async function POST(req: Request) {
       mustChangePassword: needsActivation,
       activatedAt: null,
       nip: nip ? nip.trim() : undefined,
-      nisn: nisn ? nisn.trim() : undefined,
+      nis: nis ? String(nis).trim() : nisn ? String(nisn).trim() : undefined,
+      nisn: nisn ? String(nisn).trim() : undefined,
       phone: phone ? phone.trim() : undefined,
       tahunBergabung: parsedTahunBergabung,
       joinYear: parsedJoinYear,

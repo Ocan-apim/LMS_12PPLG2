@@ -24,6 +24,8 @@ interface CourseItem {
   totalAssignments: number;
   completedAssignments: number;
   progress: number;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   createdAt: string;
 }
 
@@ -53,7 +55,27 @@ export default function SiswaCoursesPage() {
   };
 
   useEffect(() => {
-    fetchCourses();
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/siswa/courses");
+        const json = await res.json();
+        if (!active) return;
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || "Gagal memuat daftar kelas");
+        }
+        setCourses(json.data || []);
+        setError(null);
+      } catch (err: unknown) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Terjadi kesalahan saat memuat data.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Distinct subjects for filter dropdown
@@ -78,10 +100,12 @@ export default function SiswaCoursesPage() {
 
   return (
     <div className="animate-fade-up">
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-[-0.03em] text-slate-900">
-          Mata Pelajaran
-        </h1>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-[-0.03em] text-slate-900">
+            Mata Pelajaran
+          </h1>
+        </div>
         <FilterControls
           semester={selectedSemester}
           onSemesterChange={setSelectedSemester}
@@ -116,7 +140,7 @@ export default function SiswaCoursesPage() {
           {filteredCourses.map((c) => {
             const cardData: SubjectCardData = {
               _id: c._id,
-              title: c.name,
+              title: c.subject || c.name,
               teacher: c.teacherDegree ? `${c.teacher}, ${c.teacherDegree}` : c.teacher,
               category: c.category || "Kejuruan",
               progress: c.progress || 0,

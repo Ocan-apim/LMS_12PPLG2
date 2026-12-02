@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { ClassPost, CourseClass } from "@/models";
 import { validateComment } from "@/lib/profanity-filter";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -67,6 +68,17 @@ export async function POST(req: Request, context: RouteContext) {
       return NextResponse.json(
         { success: false, message: "Kelas tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat membuat atau mengubah postingan/komentar.",
+        },
+        { status: 403 }
       );
     }
 
@@ -321,6 +333,19 @@ export async function PUT(req: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     await connectDB();
+
+    const courseClass = await CourseClass.findById(id).select("isActive isArchived").lean();
+    if (courseClass && isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat mengedit komentar.",
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
 
     const { commentId, message } = body;
@@ -394,6 +419,17 @@ export async function DELETE(req: Request, context: RouteContext) {
       return NextResponse.json(
         { success: false, message: "Kelas tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat menghapus komentar.",
+        },
+        { status: 403 }
       );
     }
 

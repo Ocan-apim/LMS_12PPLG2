@@ -31,7 +31,7 @@ export async function createSessionToken(user: SessionUser) {
   return new SignJWT({
     id: user.id,
     name: user.name,
-    email: user.email,
+    email: user.email || "",
     role: user.role,
     loginUsername: user.loginUsername,
     isActivated: user.isActivated !== false,
@@ -54,8 +54,8 @@ export async function verifySessionToken(
     if (
       typeof payload.id !== "string" ||
       typeof payload.name !== "string" ||
-      typeof payload.email !== "string" ||
-      typeof payload.role !== "string"
+      typeof payload.role !== "string" ||
+      (payload.email !== undefined && typeof payload.email !== "string")
     ) {
       return null;
     }
@@ -63,7 +63,7 @@ export async function verifySessionToken(
     return {
       id: payload.id,
       name: payload.name,
-      email: payload.email,
+      email: typeof payload.email === "string" ? payload.email : "",
       role: payload.role as Role,
       loginUsername:
         typeof payload.loginUsername === "string"

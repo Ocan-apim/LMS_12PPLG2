@@ -15,11 +15,17 @@ export async function GET(req: NextRequest) {
     const joinedClasses = await CourseClass.find({
       studentIds: session.id,
       isActive: true,
+      isArchived: { $ne: true },
     })
-      .select("_id name")
+      .select("_id name subjectId")
+      .populate("subjectId", "name")
       .lean();
 
     const joinedClassIds = joinedClasses.map((c: any) => c._id);
+    const classSubjectMap = new Map<string, string>();
+    joinedClasses.forEach((c: any) => {
+      classSubjectMap.set(String(c._id), c.subjectId?.name || c.name);
+    });
 
     // 2. Deterministic Notification Synchronization:
     // Derives events from current LMS data for this student's classes and submissions.
@@ -38,7 +44,11 @@ export async function GET(req: NextRequest) {
 
       for (const a of publishedAssignments) {
         const isQuiz = a.type === "kuis" || Boolean(a.quizId);
-        const className = (a.courseClassId as any)?.name || "Mata Pelajaran";
+        const cIdStr = String((a.courseClassId as any)?._id || a.courseClassId || "");
+        const className =
+          classSubjectMap.get(cIdStr) ||
+          (a.courseClassId as any)?.name ||
+          "Mata Pelajaran";
         const notifType = isQuiz ? "quiz" : "assignment";
         const title = isQuiz ? `Kuis Baru: ${a.title}` : `Tugas Baru: ${a.title}`;
         const message = isQuiz

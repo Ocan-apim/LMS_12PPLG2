@@ -52,9 +52,10 @@ export async function GET() {
         studentUser?.academicYear || studentUser?.classId?.academicYear || null,
     };
 
-    // 2. Fetch student's active joined classes
+    // 2. Fetch student's active joined classes (exclude archived classes)
     const joinedClasses: any[] = await CourseClass.find({
       isActive: true,
+      isArchived: { $ne: true },
       $or: [
         { studentIds: session.id },
         ...(studentRombelId
@@ -72,6 +73,10 @@ export async function GET() {
       .lean();
 
     const joinedClassIds = joinedClasses.map((c: any) => c._id);
+    const classDisplayNameById = new Map<string, string>();
+    joinedClasses.forEach((c: any) => {
+      classDisplayNameById.set(String(c._id), (c.subjectId as any)?.name || c.name);
+    });
 
     // 3. Fetch active published Assignments and Quizzes for student's classes
     const allAssignments: any[] =
@@ -220,7 +225,12 @@ export async function GET() {
       const teacherName = teacherObj?.name
         ? `${teacherObj.name}${teacherObj.degree ? `, ${teacherObj.degree}` : ""}`
         : "Guru Pengampu";
-      const className = (a.courseClassId as any)?.name || "Kelas";
+      const courseClassIdStr = String((a.courseClassId as any)?._id || a.courseClassId || "");
+      const className =
+        (a.subjectId as any)?.name ||
+        classDisplayNameById.get(courseClassIdStr) ||
+        (a.courseClassId as any)?.name ||
+        "Mata Pelajaran";
       const bannerColor = (a.courseClassId as any)?.bannerColor || "blue";
 
       if (isQuizItem) {
@@ -320,7 +330,10 @@ export async function GET() {
         isPendingManual: resolved.isPendingManual,
         durationSeconds: Number(q.durationSeconds) || 60,
         totalQuestions: Array.isArray(q.questions) ? q.questions.length : 0,
-        className: (q.courseClassId as any)?.name || "Kelas",
+        className:
+          classDisplayNameById.get(String((q.courseClassId as any)?._id || q.courseClassId || "")) ||
+          (q.courseClassId as any)?.name ||
+          "Mata Pelajaran",
         courseClassId: String((q.courseClassId as any)?._id || q.courseClassId),
         teacherName,
         bannerColor: (q.courseClassId as any)?.bannerColor || "blue",
@@ -384,12 +397,15 @@ export async function GET() {
         ? `${teacherObj.name}${teacherObj.degree ? `, ${teacherObj.degree}` : ""}`
         : "Guru Pengampu";
 
+      const subjectDisplayName = (c.subjectId as any)?.name || c.name;
+
       return {
         _id: String(c._id),
-        name: c.name,
+        name: subjectDisplayName,
+        rawName: c.name,
         code: c.code,
         teacher: teacherDisplay,
-        subjectName: (c.subjectId as any)?.name || c.name,
+        subjectName: subjectDisplayName,
         category: (c.subjectId as any)?.category || "Kejuruan",
         rombelName: (c.classRombelId as any)?.name || null,
         bannerColor: c.bannerColor || "blue",
@@ -415,6 +431,7 @@ export async function GET() {
 
     joinedClasses.forEach((c: any) => {
       if (Array.isArray(c.sharedFiles)) {
+        const subjectDisplay = (c.subjectId as any)?.name || c.name;
         c.sharedFiles.forEach((f: any) => {
           recentFiles.push({
             name: f.name,
@@ -422,7 +439,7 @@ export async function GET() {
             type: f.type || "document",
             size: f.size || "1.0 MB",
             uploadedAt: f.uploadedAt || c.updatedAt,
-            className: c.name,
+            className: subjectDisplay,
           });
         });
       }
@@ -440,6 +457,11 @@ export async function GET() {
 
       materials.forEach((m: any) => {
         if (Array.isArray(m.attachments)) {
+          const matClassId = String((m.courseClassId as any)?._id || m.courseClassId || "");
+          const subjectDisplay =
+            classDisplayNameById.get(matClassId) ||
+            (m.courseClassId as any)?.name ||
+            "Materi";
           m.attachments.forEach((att: any) => {
             recentFiles.push({
               name: att.name || m.title,
@@ -447,7 +469,7 @@ export async function GET() {
               type: att.type || "document",
               size: att.size || "1.0 MB",
               uploadedAt: att.uploadedAt || m.createdAt,
-              className: (m.courseClassId as any)?.name || "Materi",
+              className: subjectDisplay,
             });
           });
         }

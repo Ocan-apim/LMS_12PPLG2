@@ -1,50 +1,20 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { Quiz, Assignment, CourseClass, Submission, User } from "@/models";
 import { validateContent } from "@/lib/profanity-filter";
-import { evaluateQuizSubmission } from "@/lib/quiz-scoring";
-import mongoose from "mongoose";
+import type { QuizTerminationReason } from "@/models/Submission";
+import {
+  MAX_QUIZ_VIOLATIONS,
+  finalizeQuizAttempt,
+  getRemainingSeconds,
+  isAttemptFinalized,
+  normalizeIncomingAnswers,
+  resolveStudentQuizContext,
+} from "@/lib/quiz-session";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
-
-async function verifyStudentQuizClassMembership(
-  studentId: string,
-  courseClass: Record<string, any> | null
-): Promise<boolean> {
-  if (!courseClass) return false;
-  const studentIds = Array.isArray(courseClass.studentIds)
-    ? courseClass.studentIds.map((sid: unknown) => String(sid))
-    : [];
-  if (studentIds.includes(studentId)) return true;
-
-  const studentUser = (await User.findById(studentId)
-    .select("classId")
-    .lean()) as { classId?: unknown } | null;
-  const studentRombelId = studentUser?.classId ? String(studentUser.classId) : null;
-  if (!studentRombelId) return false;
-
-  const classRombelStr = courseClass.classRombelId
-    ? String(courseClass.classRombelId)
-    : null;
-  const assignedRombelStrs = Array.isArray(courseClass.assignedRombelIds)
-    ? courseClass.assignedRombelIds.map((r: unknown) => String(r))
-    : [];
-
-  if (
-    studentRombelId === classRombelStr ||
-    assignedRombelStrs.includes(studentRombelId)
-  ) {
-    await CourseClass.findByIdAndUpdate(courseClass._id, {
-      $addToSet: { studentIds: studentId },
-    });
-    return true;
-  }
-
-  return false;
-}
 
 export async function POST(req: Request, context: RouteContext) {
   const { session, error } = await requireRole(["siswa"]);
@@ -54,174 +24,86 @@ export async function POST(req: Request, context: RouteContext) {
     const { id } = await context.params;
     await connectDB();
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json(
-        { success: false, message: "ID Kuis tidak valid" },
-        { status: 404 }
-      );
-    }
+    const resolved = await resolveStudentQuizContext(id, session.id);
+    if ("errorResponse" in resolved) return resolved.errorResponse;
 
-    // 1. Resolve Quiz & Associated Assignment
-    let quiz: any = await Quiz.findById(id);
-    let assignment: any = null;
+    const { quiz, assignment, submission } = resolved;
 
-    if (quiz) {
-      assignment = await Assignment.findOne({
-        quizId: quiz._id,
-        isArchived: { $ne: true },
-      });
-    } else {
-      assignment = await Assignment.findById(id);
-      if (assignment && assignment.quizId) {
-        quiz = await Quiz.findById(assignment.quizId);
-      }
-    }
-
-    if (!quiz || quiz.isPublished === false) {
-      return NextResponse.json(
-        { success: false, message: "Kuis tidak ditemukan atau belum diterbitkan" },
-        { status: 404 }
-      );
-    }
-
-    // 2. Security Check: Enforce class membership
-    const courseClass: any = await CourseClass.findById(quiz.courseClassId).lean();
-    const enrolled = await verifyStudentQuizClassMembership(session.id, courseClass);
-    if (!enrolled) {
+    if (!submission || !submission.startedAt) {
       return NextResponse.json(
         {
           success: false,
-          message: "Akses ditolak: Anda tidak terdaftar di kelas kuis ini",
-        },
-        { status: 403 }
-      );
-    }
-
-    // 3. Check for existing submission by quizId or assignmentId
-    const orConds: Record<string, unknown>[] = [
-      { quizId: quiz._id, studentId: session.id },
-    ];
-    if (assignment?._id) {
-      orConds.push({ assignmentId: assignment._id, studentId: session.id });
-    }
-
-    let submission = await Submission.findOne({ $or: orConds });
-
-    if (submission && ["graded", "turned_in", "late"].includes(submission.status)) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Kuis sudah pernah dikumpulkan dan tidak dapat dikerjakan ulang.",
+          message: "Sesi kuis belum dimulai. Harap mulai kuis terlebih dahulu.",
         },
         { status: 400 }
       );
     }
 
-    // 4. Parse request body & strip any client-tampered grading fields
-    const body = await req.json();
-    const rawAnswers = Array.isArray(body.answers) ? body.answers : [];
+    // Idempotent handling: if already submitted/terminated, return authoritative saved result
+    // without re-grading or creating duplicate records.
+    if (isAttemptFinalized(submission)) {
+      const existing = await finalizeQuizAttempt({
+        quiz,
+        assignment,
+        submission,
+        reason: submission.terminationReason || "normal_submit",
+      });
+      return NextResponse.json({
+        success: true,
+        alreadySubmitted: true,
+        message: "Kuis sudah selesai dikumpulkan sebelumnya.",
+        data: existing.result,
+      });
+    }
 
-    for (const item of rawAnswers) {
-      if (item && typeof item.answer === "string" && item.answer.trim()) {
-        const ansValidation = validateContent(item.answer);
-        if (!ansValidation.isValid) {
-          return NextResponse.json(
-            { success: false, message: ansValidation.message },
-            { status: 400 }
-          );
+    const body = await req.json().catch(() => ({}));
+    const incomingAnswers = normalizeIncomingAnswers(quiz, body?.answers);
+    const now = new Date();
+
+    const remainingSeconds = getRemainingSeconds(quiz, submission, now.getTime());
+    const violationCount = Number(submission.violationCount) || 0;
+
+    // Determine authoritative termination reason on server
+    let reason: QuizTerminationReason = "normal_submit";
+    if (violationCount >= MAX_QUIZ_VIOLATIONS) {
+      reason = "violation_limit";
+    } else if (remainingSeconds <= 0 || body?.reason === "time_expired") {
+      reason = "time_expired";
+    }
+
+    // Only enforce profanity check on voluntary normal submissions (never block forced timeout/violation termination)
+    if (reason === "normal_submit") {
+      for (const item of incomingAnswers) {
+        if (typeof item.answer === "string" && item.answer.trim()) {
+          const ansValidation = validateContent(item.answer);
+          if (!ansValidation.isValid) {
+            return NextResponse.json(
+              { success: false, message: ansValidation.message },
+              { status: 400 }
+            );
+          }
         }
       }
     }
 
-    // 5. SERVER-SIDE AUTHORITATIVE GRADING & NORMALIZATION (0-100 SCALE)
-    const evalResult = evaluateQuizSubmission(quiz.questions || [], rawAnswers, {
-      isTeacherGrading: false,
+    const finalized = await finalizeQuizAttempt({
+      quiz,
+      assignment,
+      submission,
+      incomingAnswers,
+      reason,
+      now,
     });
-
-    const now = new Date();
-
-    // 6. Save or Update Submission
-    // Notice: When manual essay grading is pending (gradingStatus === "pending_manual"),
-    // status is "turned_in" and score/normalizedScore are null so provisional scores
-    // are never falsely treated as final grades in reports.
-    const finalStatus = evalResult.submissionStatus;
-    const finalScore =
-      evalResult.gradingStatus === "completed" ? evalResult.normalizedScore : null;
-
-    if (submission) {
-      if (!submission.assignmentId) {
-        submission.assignmentId = assignment?._id || quiz._id;
-      }
-      submission.quizId = quiz._id;
-      submission.courseClassId = quiz.courseClassId;
-      submission.quizAnswers = evalResult.quizAnswers;
-      submission.rawScore = evalResult.rawScore;
-      submission.maxRawScore = evalResult.maxRawScore;
-      submission.objectiveRawScore = evalResult.objectiveRawScore;
-      submission.essayRawScore = evalResult.essayRawScore;
-      submission.normalizedScore = evalResult.normalizedScore;
-      submission.provisionalScore = evalResult.provisionalScore;
-      submission.gradingStatus = evalResult.gradingStatus;
-      submission.score = finalScore;
-      submission.draftScore = evalResult.isPendingManual
-        ? evalResult.provisionalScore
-        : null;
-      submission.status = finalStatus;
-      submission.submittedAt = now;
-      submission.gradedAt = finalStatus === "graded" ? now : undefined;
-      await submission.save();
-    } else {
-      submission = await Submission.create({
-        assignmentId: assignment?._id || quiz._id,
-        quizId: quiz._id,
-        studentId: session.id,
-        courseClassId: quiz.courseClassId,
-        quizAnswers: evalResult.quizAnswers,
-        rawScore: evalResult.rawScore,
-        maxRawScore: evalResult.maxRawScore,
-        objectiveRawScore: evalResult.objectiveRawScore,
-        essayRawScore: evalResult.essayRawScore,
-        normalizedScore: evalResult.normalizedScore,
-        provisionalScore: evalResult.provisionalScore,
-        gradingStatus: evalResult.gradingStatus,
-        score: finalScore,
-        draftScore: evalResult.isPendingManual
-          ? evalResult.provisionalScore
-          : undefined,
-        status: finalStatus,
-        submittedAt: now,
-        gradedAt: finalStatus === "graded" ? now : undefined,
-      });
-    }
 
     return NextResponse.json({
       success: true,
-      message: evalResult.isPendingManual
+      alreadySubmitted: finalized.alreadyFinalized,
+      message: finalized.result.isPendingManual
         ? "Kuis berhasil dikumpulkan. Menunggu penilaian manual guru untuk soal essay."
-        : "Kuis berhasil diselesaikan",
-      data: {
-        submissionId: submission._id.toString(),
-        quizId: quiz._id.toString(),
-        assignmentId: assignment?._id ? String(assignment._id) : null,
-        rawScore: evalResult.rawScore,
-        maxRawScore: evalResult.maxRawScore,
-        objectiveRawScore: evalResult.objectiveRawScore,
-        essayRawScore: evalResult.essayRawScore,
-        objectiveMaxRawScore: evalResult.objectiveMaxRawScore,
-        essayMaxRawScore: evalResult.essayMaxRawScore,
-        normalizedScore: evalResult.normalizedScore,
-        provisionalScore: evalResult.provisionalScore,
-        gradingStatus: evalResult.gradingStatus,
-        isPendingManual: evalResult.isPendingManual,
-        score: finalScore,
-        maxScore: 100,
-        correctCount: evalResult.correctCount,
-        incorrectCount: evalResult.incorrectCount,
-        unansweredCount: evalResult.unansweredCount,
-        pendingEssayCount: evalResult.pendingEssayCount,
-        totalQuestions: evalResult.totalQuestions,
-        submittedAt: now,
-      },
+        : reason === "time_expired"
+          ? "Waktu habis. Kuis telah diselesaikan secara otomatis."
+          : "Kuis berhasil diselesaikan",
+      data: finalized.result,
     });
   } catch (err: unknown) {
     const message =

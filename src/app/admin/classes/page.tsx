@@ -14,11 +14,17 @@ import {
   AlertCircle,
   Lightbulb,
   Eye,
+  Archive,
+  RefreshCw,
+  BookOpen,
+  CheckCircle2,
+  Lock,
 } from "lucide-react";
 import {
   Button,
   Spinner,
 } from "@/components/ui";
+import { SharedClassDetail } from "@/components/class/SharedClassDetail";
 
 interface ClassItem {
   _id: string;
@@ -85,12 +91,46 @@ interface OrphanedCourseClassItem {
   isActive: boolean;
 }
 
+interface ArchivedCourseClassItem {
+  _id: string;
+  name: string;
+  code: string;
+  subjectId: string | null;
+  subjectName: string;
+  subjectCode: string;
+  category: string;
+  teacherId: string | null;
+  teacherName: string;
+  isOrphaned: boolean;
+  rombelId: string | null;
+  rombelName: string;
+  academicYear: string;
+  studentCount: number;
+  assignmentCount: number;
+  quizCount: number;
+  materialCount: number;
+  submissionCount: number;
+  gradedSubmissionCount: number;
+  studentCommentCount: number;
+  archivedAt: string | null;
+}
+
 export default function AdminClassesPage() {
+  const [activeView, setActiveView] = useState<"active" | "archived">("active");
+  const [selectedArchivedCourseId, setSelectedArchivedCourseId] = useState<string | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [legacyCourseClasses, setLegacyCourseClasses] = useState<LegacyCourseClassItem[]>([]);
   const [orphanedCourseClasses, setOrphanedCourseClasses] = useState<OrphanedCourseClassItem[]>([]);
+  const [archivedCourseClasses, setArchivedCourseClasses] = useState<ArchivedCourseClassItem[]>([]);
   const [selectedRombelForLegacy, setSelectedRombelForLegacy] = useState<Record<string, string>>({});
   const [assigningLegacyId, setAssigningLegacyId] = useState<string | null>(null);
+  const [restoringArchivedId, setRestoringArchivedId] = useState<string | null>(null);
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<ArchivedCourseClassItem | null>(null);
+  const [permanentDeleting, setPermanentDeleting] = useState(false);
+  const [archiveNotice, setArchiveNotice] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
   const [teachers, setTeachers] = useState<TeacherOption[]>([]);
   const [departments, setDepartments] = useState<DeptOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -170,6 +210,9 @@ export default function AdminClassesPage() {
         }
         if (Array.isArray(classJson.orphanedCourseClasses)) {
           setOrphanedCourseClasses(classJson.orphanedCourseClasses);
+        }
+        if (Array.isArray(classJson.archivedCourseClasses)) {
+          setArchivedCourseClasses(classJson.archivedCourseClasses);
         }
       }
       if (teacherJson.success) setTeachers(teacherJson.data);
@@ -328,10 +371,137 @@ export default function AdminClassesPage() {
     }
   }
 
+  async function handleRestoreArchivedClass(item: ArchivedCourseClassItem) {
+    setArchiveNotice(null);
+    setRestoringArchivedId(item._id);
+    try {
+      const res = await fetch(`/api/guru/classes/${item._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setArchiveNotice({
+          type: "error",
+          message:
+            json.message || "Gagal memulihkan Kelas Mapel dari arsip.",
+        });
+      } else {
+        setArchiveNotice({
+          type: "success",
+          message:
+            json.message ||
+            `Kelas Mapel "${item.name}" (${item.subjectName}) berhasil dipulihkan ke Kelas Aktif.`,
+        });
+        await loadData();
+      }
+    } catch {
+      setArchiveNotice({
+        type: "error",
+        message: "Terjadi kesalahan sistem saat memulihkan kelas dari arsip.",
+      });
+    } finally {
+      setRestoringArchivedId(null);
+    }
+  }
+
+  async function handleConfirmPermanentDeleteArchived() {
+    if (!permanentDeleteTarget || permanentDeleting) return;
+    setPermanentDeleting(true);
+    setArchiveNotice(null);
+    try {
+      const res = await fetch(
+        `/api/guru/classes/${permanentDeleteTarget._id}?permanent=true`,
+        {
+          method: "DELETE",
+        }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setArchiveNotice({
+          type: "error",
+          message:
+            json.message || "Gagal menghapus Kelas Mapel secara permanen.",
+        });
+      } else {
+        const deletedName = permanentDeleteTarget.name;
+        const deletedSub = permanentDeleteTarget.subjectName;
+        setPermanentDeleteTarget(null);
+        setArchiveNotice({
+          type: "success",
+          message:
+            json.message ||
+            `Kelas Mapel arsip "${deletedName}" (${deletedSub}) berhasil dihapus secara permanen.`,
+        });
+        await loadData();
+      }
+    } catch {
+      setArchiveNotice({
+        type: "error",
+        message: "Terjadi kesalahan sistem saat menghapus permanen kelas arsip.",
+      });
+    } finally {
+      setPermanentDeleting(false);
+    }
+  }
+
   // Calculate statistics
   const totalClasses = classes.length;
   const totalStudents = classes.reduce((sum, c) => sum + (c.studentCount || 0), 0);
   const totalHomeroom = classes.filter((c) => Boolean(c.homeroomTeacherId)).length;
+
+  const filteredArchivedClasses = archivedCourseClasses.filter((ac) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase().trim();
+    return (
+      ac.name.toLowerCase().includes(q) ||
+      ac.subjectName.toLowerCase().includes(q) ||
+      ac.teacherName.toLowerCase().includes(q) ||
+      ac.rombelName.toLowerCase().includes(q) ||
+      ac.code.toLowerCase().includes(q)
+    );
+  });
+
+  if (selectedArchivedCourseId) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedArchivedCourseId(null);
+              loadData();
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+          >
+            &larr; Kembali ke Daftar Kelas Arsip
+          </button>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+            <Lock className="size-3" />
+            Pratinjau Riwayat Kelas Arsip (Baca-Saja)
+          </span>
+        </div>
+
+        <SharedClassDetail
+          classId={selectedArchivedCourseId}
+          mode="admin"
+          role="admin"
+          backHref="/admin/classes"
+          backLabel="Kelas Arsip"
+          onCourseDeleted={() => {
+            setSelectedArchivedCourseId(null);
+            loadData();
+          }}
+          onCourseRestored={() => {
+            setSelectedArchivedCourseId(null);
+            setActiveView("active");
+            loadData();
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -340,17 +510,225 @@ export default function AdminClassesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Manajemen Kelas</h1>
           <p className="text-sm text-slate-500">
-            Kelola data kelas, wali kelas, dan kapasitas siswa secara terpusat.
+            Kelola data kelas rombel aktif, wali kelas, kapasitas siswa, serta arsip Kelas Mapel.
           </p>
         </div>
-        <Button
-          onClick={handleOpenCreateModal}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs"
-          leftIcon={<Plus className="size-4" />}
-        >
-          Tambah Kelas
-        </Button>
+        {activeView === "active" && (
+          <Button
+            onClick={handleOpenCreateModal}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs"
+            leftIcon={<Plus className="size-4" />}
+          >
+            Tambah Kelas
+          </Button>
+        )}
       </div>
+
+      {/* PART 3 Section 1: Two Clearly Distinguishable Views — Kelas Aktif & Kelas Arsip */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveView("active")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+            activeView === "active"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <GraduationCap className="size-4" />
+          <span>Kelas Aktif ({totalClasses})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView("archived")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+            activeView === "archived"
+              ? "bg-slate-800 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Archive className="size-4" />
+          <span>Kelas Arsip ({archivedCourseClasses.length})</span>
+        </button>
+      </div>
+
+      {archiveNotice && (
+        <div
+          role="alert"
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold shadow-xs ${
+            archiveNotice.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-rose-200 bg-rose-50 text-rose-900"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {archiveNotice.type === "success" ? (
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="size-4 shrink-0 text-rose-600" />
+            )}
+            <span>{archiveNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setArchiveNotice(null)}
+            className="font-bold hover:underline"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {activeView === "archived" ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari kelas arsip berdasarkan nama kelas, mata pelajaran, guru, atau rombel..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-hidden"
+              />
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+              <Lock className="size-3.5 text-slate-500" />
+              Mode Arsip Baca-Saja
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="rounded-xl border border-slate-200 bg-white py-12 text-center text-slate-400 shadow-xs">
+              <Spinner size="md" />
+              <span className="ml-2 text-sm">Memuat daftar kelas arsip...</span>
+            </div>
+          ) : filteredArchivedClasses.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center shadow-xs">
+              <Archive className="mx-auto size-10 text-slate-300 mb-3" />
+              <h3 className="text-base font-bold text-slate-800">
+                Belum Ada Kelas Mapel di Arsip
+              </h3>
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+                Kelas Mapel yang telah diarsipkan beserta riwayat akademiknya (tugas, kuis, submisi,
+                dan nilai siswa) akan ditampilkan di halaman ini.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {filteredArchivedClasses.map((ac) => (
+                <div
+                  key={ac._id}
+                  className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs transition hover:border-slate-400 hover:shadow-md"
+                >
+                  <div>
+                    <div className="bg-gradient-to-r from-slate-800 to-slate-700 p-4 text-white space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                          {ac.category} &bull; {ac.subjectCode}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-0.5 text-[10px] font-bold text-amber-100">
+                          <Archive className="size-3" />
+                          Arsip
+                        </span>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-slate-300 truncate">
+                          Mapel: {ac.subjectName}
+                        </p>
+                        <h3 className="text-lg font-extrabold tracking-tight text-white truncate">
+                          {ac.name}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-2.5 text-xs text-slate-600">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Guru Pengampu:</span>
+                        <span
+                          className={`font-bold truncate max-w-[180px] ${
+                            ac.isOrphaned ? "text-rose-600" : "text-slate-800"
+                          }`}
+                        >
+                          {ac.teacherName}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Rombel Terkait:</span>
+                        <span className="font-bold text-slate-800">{ac.rombelName}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Siswa Terdaftar:</span>
+                        <span className="font-bold text-slate-800">{ac.studentCount} Siswa</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Tugas &amp; Kuis:</span>
+                        <span className="font-bold text-slate-800">
+                          {ac.assignmentCount} Tugas &bull; {ac.quizCount} Kuis
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Tanggal Arsip:</span>
+                        <span className="font-medium text-slate-700">
+                          {ac.archivedAt
+                            ? new Date(ac.archivedAt).toLocaleDateString("id-ID", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "-"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedArchivedCourseId(ac._id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition cursor-pointer"
+                    >
+                      <BookOpen className="size-3.5" />
+                      <span>Buka Arsip</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={restoringArchivedId === ac._id}
+                        onClick={() => handleRestoreArchivedClass(ac)}
+                        title="Pulihkan Kelas Mapel ke Daftar Aktif"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`size-3.5 ${
+                            restoringArchivedId === ac._id ? "animate-spin" : ""
+                          }`}
+                        />
+                        <span>
+                          {restoringArchivedId === ac._id ? "Memulihkan..." : "Pulihkan"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPermanentDeleteTarget(ac)}
+                        title="Hapus Permanen Kelas Arsip"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>Hapus Permanen</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Stats Cards matching Image 1 Top */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -964,7 +1342,7 @@ export default function AdminClassesPage() {
                   return (
                     st.name.toLowerCase().includes(q) ||
                     (st.nisn && st.nisn.toLowerCase().includes(q)) ||
-                    st.email.toLowerCase().includes(q)
+                    (st.email && st.email.toLowerCase().includes(q))
                   );
                 }).length}{" "}
                 siswa ditemukan
@@ -1004,7 +1382,7 @@ export default function AdminClassesPage() {
                             st.name.toLowerCase().includes(q) ||
                             (st.nis && st.nis.toLowerCase().includes(q)) ||
                             (st.nisn && st.nisn.toLowerCase().includes(q)) ||
-                            st.email.toLowerCase().includes(q)
+                            (st.email && st.email.toLowerCase().includes(q))
                           );
                         })
                         .map((st, idx) => (
@@ -1019,7 +1397,7 @@ export default function AdminClassesPage() {
                               </div>
                             </td>
                             <td className="py-2.5 px-3 font-mono text-slate-600">{st.nis || st.nisn || "-"}</td>
-                            <td className="py-2.5 px-3 text-slate-500">{st.email}</td>
+                            <td className="py-2.5 px-3 text-slate-500">{st.email || "-"}</td>
                             <td className="py-2.5 px-3">
                               <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 border border-slate-200">
                                 {st.password || "password123"}
@@ -1049,6 +1427,81 @@ export default function AdminClassesPage() {
                 onClick={() => setViewStudentsClass(null)}
               >
                 Tutup
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+        </>
+      )}
+
+      {/* Strong Confirmation Modal for Permanently Deleting an Archived Mapel Class (PART 3 Section 5) */}
+      {permanentDeleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3.5">
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                <Trash2 className="size-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Hapus Permanen Kelas Arsip?
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  Apakah Anda yakin ingin menghapus secara permanen Kelas Mapel{" "}
+                  <strong>{permanentDeleteTarget.name}</strong> ({permanentDeleteTarget.subjectName})?
+                  Tindakan ini tidak dapat dipulihkan.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-xs text-rose-900 space-y-1.5">
+              <p className="font-bold">Data Riwayat Akademik yang Akan Terhapus Permanen:</p>
+              <ul className="space-y-1 text-[11px] text-rose-800">
+                <li>
+                  &bull; Mata Pelajaran: <strong>{permanentDeleteTarget.subjectName}</strong> (
+                  {permanentDeleteTarget.subjectCode})
+                </li>
+                <li>
+                  &bull; Guru Pengampu: <strong>{permanentDeleteTarget.teacherName}</strong>
+                </li>
+                <li>
+                  &bull; Rombel: <strong>{permanentDeleteTarget.rombelName}</strong> (
+                  {permanentDeleteTarget.studentCount} Siswa Terdaftar)
+                </li>
+                <li>
+                  &bull; Konten: <strong>{permanentDeleteTarget.assignmentCount} Tugas</strong>,{" "}
+                  <strong>{permanentDeleteTarget.quizCount} Kuis</strong>,{" "}
+                  <strong>{permanentDeleteTarget.materialCount} Materi</strong>
+                </li>
+                <li>
+                  &bull; Riwayat Submisi &amp; Nilai:{" "}
+                  <strong>{permanentDeleteTarget.submissionCount} Submisi Siswa</strong> (
+                  {permanentDeleteTarget.gradedSubmissionCount} Nilai Tersimpan)
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={permanentDeleting}
+                onClick={() => setPermanentDeleteTarget(null)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={permanentDeleting}
+                onClick={handleConfirmPermanentDeleteArchived}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+              >
+                {permanentDeleting ? "Menghapus Permanen..." : "Ya, Hapus Permanen"}
               </Button>
             </div>
           </div>

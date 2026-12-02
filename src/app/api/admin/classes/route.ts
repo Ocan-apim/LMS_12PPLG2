@@ -59,6 +59,7 @@ export async function GET(req: Request) {
       data: formatted,
       legacyCourseClasses: orphanInspection.validLegacyUnassignedClasses,
       orphanedCourseClasses: orphanInspection.orphanedClassesWithRecords,
+      archivedCourseClasses: orphanInspection.archivedCourseClasses,
       removedEmptyOrphanClassNames:
         orphanInspection.removedEmptyOrphanClassNames,
     });

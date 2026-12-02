@@ -3,6 +3,9 @@ import { connectDB } from "@/lib/mongodb";
 import { syncSingleStudentRombelEnrollment } from "@/lib/rombel-enrollment";
 import { requireRole } from "@/lib/session";
 import { User, ClassModel } from "@/models";
+import { ensureUserEmailIndex } from "@/models/User";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -39,6 +42,7 @@ export async function PUT(req: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     await connectDB();
+    await ensureUserEmailIndex();
     const body = await req.json();
 
     const currentStudent = await User.findOne({ _id: id, role: "siswa" });
@@ -48,6 +52,7 @@ export async function PUT(req: Request, context: RouteContext) {
 
     const {
       name,
+      nis,
       nisn,
       gender,
       birthPlace,
@@ -60,14 +65,61 @@ export async function PUT(req: Request, context: RouteContext) {
       isActive,
     } = body;
 
+    const setFields: Record<string, unknown> = {};
+    const unsetFields: Record<string, 1> = {};
+
+    // Handle optional email for Siswa:
+    // - omitted (undefined): preserve existing email
+    // - null / empty string: unset email cleanly (never store "")
+    // - non-empty string: validate format and uniqueness
+    if (Object.prototype.hasOwnProperty.call(body, "email") && email !== undefined) {
+      if (email === null || (typeof email === "string" && email.trim() === "")) {
+        unsetFields.email = 1;
+      } else if (typeof email !== "string") {
+        return NextResponse.json(
+          { success: false, message: "Format email tidak valid" },
+          { status: 400 }
+        );
+      } else {
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
+          return NextResponse.json(
+            { success: false, message: "Format email tidak valid" },
+            { status: 400 }
+          );
+        }
+        const existingEmail = await User.findOne({
+          email: normalizedEmail,
+          _id: { $ne: id },
+        })
+          .select("_id")
+          .lean();
+        if (existingEmail) {
+          return NextResponse.json(
+            { success: false, message: `Email ${normalizedEmail} sudah digunakan` },
+            { status: 400 }
+          );
+        }
+        setFields.email = normalizedEmail;
+      }
+    }
+
     // Check if class changed
+    const hasClassId = Object.prototype.hasOwnProperty.call(body, "classId");
     const oldClassId = currentStudent.classId?.toString();
-    const newClassId = classId ? classId.toString() : null;
+    const newClassId = hasClassId
+      ? classId
+        ? classId.toString()
+        : null
+      : oldClassId || null;
 
-    let resolvedDepartmentId = departmentId || undefined;
-    let resolvedGrade = grade;
+    let resolvedDepartmentId =
+      departmentId !== undefined
+        ? departmentId || undefined
+        : currentStudent.departmentId;
+    let resolvedGrade = grade !== undefined ? grade : currentStudent.grade;
 
-    if (oldClassId && oldClassId !== newClassId) {
+    if (hasClassId && oldClassId && oldClassId !== newClassId) {
       await ClassModel.findByIdAndUpdate(oldClassId, {
         $pull: { studentIds: id },
       });
@@ -83,29 +135,52 @@ export async function PUT(req: Request, context: RouteContext) {
           resolvedGrade = targetClass.grade;
         }
       }
-      if (oldClassId !== newClassId) {
+      if (hasClassId && oldClassId !== newClassId) {
         await ClassModel.findByIdAndUpdate(newClassId, {
           $addToSet: { studentIds: id },
         });
       }
     }
 
-    const updated = await User.findByIdAndUpdate(
-      id,
-      {
-        name,
-        nis: body.nis || nisn || undefined,
-        nisn: nisn || body.nis || undefined,
-        gender,
-        birthPlace,
-        birthDate: birthDate ? new Date(birthDate) : undefined,
-        grade: resolvedGrade,
-        departmentId: resolvedDepartmentId,
-        classId: newClassId || undefined,
-        academicYear,
-        email: email?.trim().toLowerCase(),
-        isActive: isActive !== undefined ? isActive : true,
-      },
+    if (name !== undefined) setFields.name = String(name).trim();
+    if (nis !== undefined || nisn !== undefined) {
+      const resolvedNis = (nis || nisn || "").toString().trim();
+      const resolvedNisn = (nisn || nis || "").toString().trim();
+      if (resolvedNis) setFields.nis = resolvedNis;
+      if (resolvedNisn) setFields.nisn = resolvedNisn;
+    }
+    if (gender !== undefined) setFields.gender = gender;
+    if (birthPlace !== undefined) setFields.birthPlace = birthPlace;
+    if (birthDate !== undefined) {
+      if (birthDate) {
+        setFields.birthDate = new Date(birthDate);
+      } else {
+        unsetFields.birthDate = 1;
+      }
+    }
+    if (resolvedGrade !== undefined) setFields.grade = resolvedGrade;
+    if (resolvedDepartmentId !== undefined) {
+      setFields.departmentId = resolvedDepartmentId;
+    } else if (Object.prototype.hasOwnProperty.call(body, "departmentId") && !departmentId) {
+      unsetFields.departmentId = 1;
+    }
+    if (hasClassId) {
+      if (newClassId) {
+        setFields.classId = newClassId;
+      } else {
+        unsetFields.classId = 1;
+      }
+    }
+    if (academicYear !== undefined) setFields.academicYear = academicYear;
+    if (isActive !== undefined) setFields.isActive = isActive;
+
+    const updateQuery: Record<string, unknown> = {};
+    if (Object.keys(setFields).length > 0) updateQuery.$set = setFields;
+    if (Object.keys(unsetFields).length > 0) updateQuery.$unset = unsetFields;
+
+    const updated = await User.findOneAndUpdate(
+      { _id: id, role: "siswa" },
+      updateQuery,
       { new: true, runValidators: true }
     )
       .populate("classId", "name grade")
@@ -118,6 +193,17 @@ export async function PUT(req: Request, context: RouteContext) {
 
     return NextResponse.json({ success: true, data: updated });
   } catch (err: unknown) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Email sudah digunakan oleh pengguna lain" },
+        { status: 400 }
+      );
+    }
     const message = err instanceof Error ? err.message : "Gagal memperbarui data siswa";
     return NextResponse.json({ success: false, message }, { status: 500 });
   }

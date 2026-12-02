@@ -20,6 +20,14 @@ import {
 } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { ThreadedComments, type CommentItem } from "@/components/comments/ThreadedComments";
+import { SanitizedRichText } from "@/components/quiz/SanitizedRichText";
+
+function formatQuizDuration(seconds: number): string {
+  const safe = Math.max(1, Number(seconds) || 60);
+  if (safe < 60) return `${safe} Detik`;
+  const mins = Math.round((safe / 60) * 10) / 10;
+  return `${mins} Menit`;
+}
 
 interface AssignmentAttachment {
   name: string;
@@ -108,6 +116,8 @@ interface AssignmentDetail {
   };
   attachments?: AssignmentAttachment[];
   isPublished?: boolean;
+  isArchivedClass?: boolean;
+  isReadOnly?: boolean;
   currentUserRole?: string;
   currentUserId?: string;
   createdAt: string;
@@ -278,9 +288,12 @@ export default function AssignmentDetailPage({
   }
 
   const userRole = assignment.currentUserRole || "guru";
-  const isReadOnlyRole = ["kepsek", "kurikulum"].includes(userRole);
-  const canManageContent = userRole === "guru" || userRole === "admin";
-  const canComment = userRole === "guru" || userRole === "admin" || userRole === "siswa";
+  const isArchivedClass = Boolean(assignment.isArchivedClass);
+  const isReadOnlyRole = ["kepsek", "kurikulum"].includes(userRole) || isArchivedClass;
+  const canManageContent = (userRole === "guru" || userRole === "admin") && !isArchivedClass;
+  const canComment =
+    (userRole === "guru" || userRole === "admin" || userRole === "siswa") &&
+    !isArchivedClass;
 
   const className = assignment.courseClassId?.name || "Kelas";
   const classId = assignment.courseClassId?._id;
@@ -422,7 +435,7 @@ export default function AssignmentDetailPage({
                       {assignment.quizId?.durationSeconds && (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
                           <Clock className="size-3.5 text-slate-400" />
-                          {assignment.quizId.durationSeconds} Detik
+                          {formatQuizDuration(assignment.quizId.durationSeconds)}
                         </span>
                       )}
                     </>
@@ -461,6 +474,18 @@ export default function AssignmentDetailPage({
                   <span>Lihat Submisi ({assignment.turnedInCount ?? 0})</span>
                 </button>
               </Link>
+
+              {canManageContent && isQuiz && assignment.quizId?._id && (
+                <Link href={`/guru/quizzes/${assignment.quizId._id}/edit`}>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-xs hover:bg-blue-100 transition inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="size-3.5" />
+                    <span>Edit Kuis</span>
+                  </button>
+                </Link>
+              )}
 
               {canManageContent && (
                 <button
@@ -538,9 +563,20 @@ export default function AssignmentDetailPage({
                           </div>
                         </div>
 
-                        <p className="text-xs font-semibold text-slate-800 whitespace-pre-line leading-relaxed">
-                          {q.question}
-                        </p>
+                        <SanitizedRichText
+                          html={q.question}
+                          className="text-xs font-semibold text-slate-800 leading-relaxed"
+                        />
+
+                        {q.imageUrl && (
+                          <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-2 max-h-64">
+                            <img
+                              src={q.imageUrl}
+                              alt={`Gambar Soal ${qIdx + 1}`}
+                              className="max-h-56 w-auto mx-auto object-contain rounded-lg"
+                            />
+                          </div>
+                        )}
 
                         {!isEssay && Array.isArray(q.options) && q.options.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">

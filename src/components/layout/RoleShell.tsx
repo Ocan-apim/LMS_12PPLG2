@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { AccountActivationModal } from "@/components/auth/AccountActivationModal";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopNav } from "@/components/layout/TopNav";
+import { QuizLockProvider, useQuizLock } from "@/components/quiz/QuizLockContext";
 
 function checkRequiresActivation(user?: SessionUser | null): boolean {
   if (!user || (user.role !== "guru" && user.role !== "kurikulum")) {
@@ -22,7 +23,15 @@ type RoleShellProps = {
   children: ReactNode;
 };
 
-export function RoleShell({
+export function RoleShell(props: RoleShellProps) {
+  return (
+    <QuizLockProvider>
+      <RoleShellInner {...props} />
+    </QuizLockProvider>
+  );
+}
+
+function RoleShellInner({
   role,
   user,
   requiresActivation,
@@ -32,6 +41,7 @@ export function RoleShell({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activatedUser, setActivatedUser] = useState<SessionUser | null>(null);
+  const { isQuizExamLocked } = useQuizLock();
 
   const currentUser =
     activatedUser && activatedUser.id === user.id ? activatedUser : user;
@@ -40,9 +50,21 @@ export function RoleShell({
       ? false
       : (requiresActivation ?? checkRequiresActivation(user));
 
+  const examFocusMode = role === "siswa" && isQuizExamLocked && !isPendingActivation;
+
   function handleActivated(updatedUser: SessionUser) {
     setActivatedUser(updatedUser);
     router.refresh();
+  }
+
+  if (examFocusMode) {
+    return (
+      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--foreground)] transition-colors duration-200">
+        <main className="min-h-screen w-full p-4 md:p-6">
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
+        </main>
+      </div>
+    );
   }
 
   return (

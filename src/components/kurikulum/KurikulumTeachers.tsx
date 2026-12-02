@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import {
   Users,
   UserCheck,
@@ -16,16 +17,23 @@ import {
   Inbox,
   CheckCircle2,
   XCircle,
+  Edit2,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/Loaders";
 
 export interface KurikulumTeacher {
   id: string;
   name: string;
+  degree?: string | null;
   nip: string | null;
   email: string;
   photoUrl: string | null;
   subjects: string[];
+  subjectAssignments?: Array<{
+    subjectId: string;
+    subject: { _id: string; name: string; code: string };
+    rombels: Array<{ _id: string; name: string; grade: string }>;
+  }>;
   teachingLoad: number;
   classCount: number;
   isActive: boolean;
@@ -441,17 +449,27 @@ export function KurikulumTeachers() {
                       )}
                     </td>
 
-                    {/* Column 6: Aksi (Read-Only Detail) */}
+                    {/* Column 6: Aksi */}
                     <td className="px-4 py-3.5 sm:px-6 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTeacher(t)}
-                        title="Lihat Detail Guru"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition"
-                      >
-                        <Eye className="size-3.5" />
-                        <span>Detail</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/kurikulum/assignments?teacherId=${t.id}`}
+                          title="Atur Penugasan Mapel & Rombel"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 shadow-2xs hover:bg-blue-100 transition"
+                        >
+                          <Edit2 className="size-3.5" />
+                          <span>Penugasan</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTeacher(t)}
+                          title="Lihat Detail Guru"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition"
+                        >
+                          <Eye className="size-3.5" />
+                          <span>Detail</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -545,21 +563,53 @@ export function KurikulumTeachers() {
 
               <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Mata Pelajaran yang Diampu
+                  Mata Pelajaran &amp; Rombel yang Diampu
                 </span>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {selectedTeacher.subjects && selectedTeacher.subjects.length > 0 ? (
-                    selectedTeacher.subjects.map((s) => (
-                      <span
-                        key={s}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 border border-purple-200/60"
+                <div className="mt-2 space-y-1.5">
+                  {selectedTeacher.subjectAssignments &&
+                  selectedTeacher.subjectAssignments.length > 0 ? (
+                    selectedTeacher.subjectAssignments.map((sa) => (
+                      <div
+                        key={sa.subjectId}
+                        className="flex flex-wrap items-center gap-1.5"
                       >
-                        <BookOpen className="size-3 text-purple-500" />
-                        {s}
-                      </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 border border-purple-200/60">
+                          <BookOpen className="size-3 text-purple-500" />
+                          {sa.subject?.name}
+                        </span>
+                        {sa.rombels && sa.rombels.length > 0 ? (
+                          sa.rombels.map((r) => (
+                            <span
+                              key={r._id}
+                              className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-200/60"
+                            >
+                              {r.name}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            (Belum ada rombel)
+                          </span>
+                        )}
+                      </div>
                     ))
+                  ) : selectedTeacher.subjects &&
+                    selectedTeacher.subjects.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedTeacher.subjects.map((s) => (
+                        <span
+                          key={s}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 border border-purple-200/60"
+                        >
+                          <BookOpen className="size-3 text-purple-500" />
+                          {s}
+                        </span>
+                      ))}
+                    </div>
                   ) : (
-                    <span className="text-slate-400 italic">Belum ada mata pelajaran terhubung.</span>
+                    <span className="text-slate-400 italic">
+                      Belum ada mata pelajaran terhubung.
+                    </span>
                   )}
                 </div>
               </div>

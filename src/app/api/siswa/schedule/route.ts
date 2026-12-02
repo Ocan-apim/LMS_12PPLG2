@@ -71,6 +71,7 @@ export async function GET(_req: Request) {
     // 1. Fetch active joined classes
     const joinedClasses: any[] = await CourseClass.find({
       isActive: true,
+      isArchived: { $ne: true },
       $or: [
         { studentIds: session.id },
         ...(studentRombelId
@@ -84,6 +85,10 @@ export async function GET(_req: Request) {
       .lean();
 
     const joinedClassIds = joinedClasses.map((c) => c._id);
+    const classSubjectMap = new Map<string, string>();
+    joinedClasses.forEach((c: any) => {
+      classSubjectMap.set(String(c._id), c.subjectId?.name || c.name);
+    });
 
     // 2. Fetch student-created personal calendar events (strictly isolated by session.id)
     const rawPersonalEvents: any[] = await StudentEvent.find({
@@ -222,6 +227,12 @@ export async function GET(_req: Request) {
         hour12: true,
       });
 
+      const assignSubjectDisplay =
+        a.subjectId?.name ||
+        classSubjectMap.get(String(a.courseClassId?._id || a.courseClassId || "")) ||
+        a.courseClassId?.name ||
+        "Mata Pelajaran";
+
       return {
         id: idx + 1,
         _id: String(a._id),
@@ -229,8 +240,8 @@ export async function GET(_req: Request) {
         quizId: a.quizId ? a.quizId.toString() : null,
         title: a.title,
         description: a.description || a.instructions || "",
-        subject: a.subjectId?.name || a.courseClassId?.name || "Mata Pelajaran",
-        className: a.courseClassId?.name || "",
+        subject: assignSubjectDisplay,
+        className: assignSubjectDisplay,
         teacherName: a.teacherId?.name || "Guru",
         date: dateStr,
         startDate: dateStr,
@@ -265,6 +276,11 @@ export async function GET(_req: Request) {
         hour12: true,
       });
 
+      const quizSubjectDisplay =
+        classSubjectMap.get(String(q.courseClassId?._id || q.courseClassId || "")) ||
+        q.courseClassId?.name ||
+        "Mata Pelajaran";
+
       academicEvents.push({
         id: assignments.length + qIdx + 1,
         _id: String(q._id),
@@ -272,8 +288,8 @@ export async function GET(_req: Request) {
         quizId: String(q._id),
         title: q.title,
         description: q.description || "",
-        subject: q.courseClassId?.name || "Mata Pelajaran",
-        className: q.courseClassId?.name || "",
+        subject: quizSubjectDisplay,
+        className: quizSubjectDisplay,
         teacherName: q.teacherId?.name || "Guru",
         date: dateStr,
         startDate: dateStr,

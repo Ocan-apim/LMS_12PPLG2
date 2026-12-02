@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Quiz, CourseClass } from "@/models";
 import { validateComment } from "@/lib/profanity-filter";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import mongoose from "mongoose";
 
 type RouteContext = {
@@ -72,6 +73,22 @@ export async function POST(req: Request, context: RouteContext) {
         { success: false, message: "Kuis tidak ditemukan" },
         { status: 404 }
       );
+    }
+
+    if (quiz.courseClassId) {
+      const parentClass = await CourseClass.findById(quiz.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar kuis tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // Role membership verification
@@ -174,6 +191,22 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
+    if (quiz.courseClassId) {
+      const parentClass = await CourseClass.findById(quiz.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar kuis tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const commentIndex = (quiz.comments || []).findIndex(
       (c: { _id?: unknown }) => String(c._id) === String(commentId)
     );
@@ -243,6 +276,22 @@ export async function DELETE(req: Request, context: RouteContext) {
         { success: false, message: "Kuis tidak ditemukan" },
         { status: 404 }
       );
+    }
+
+    if (quiz.courseClassId) {
+      const parentClass = await CourseClass.findById(quiz.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar kuis tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const commentIndex = (quiz.comments || []).findIndex(

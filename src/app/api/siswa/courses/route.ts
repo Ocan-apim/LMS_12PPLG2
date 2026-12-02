@@ -20,11 +20,18 @@ export async function GET() {
       await syncSingleStudentRombelEnrollment(session.id, studentRombelId);
     }
 
+    // Students only see active (non-archived) subjects/classes; archived classes are Admin-only
     const classQuery: Record<string, unknown> = {
       isActive: true,
+      isArchived: { $ne: true },
       $or: [
         { studentIds: session.id },
-        ...(studentRombelId ? [{ classRombelId: studentRombelId }, { assignedRombelIds: studentRombelId }] : []),
+        ...(studentRombelId
+          ? [
+              { classRombelId: studentRombelId },
+              { assignedRombelIds: studentRombelId },
+            ]
+          : []),
       ],
     };
 
@@ -35,7 +42,7 @@ export async function GET() {
       .sort({ createdAt: -1 })
       .lean();
 
-    // Self-heal: ensure student is in studentIds for classes matched by rombel
+    // Self-heal: ensure student is in studentIds for active classes matched by rombel
     const classesToEnroll = classes.filter(
       (c: any) =>
         !Array.isArray(c.studentIds) ||
@@ -85,6 +92,8 @@ export async function GET() {
           totalAssignments,
           completedAssignments: completedSubmissions,
           progress,
+          isArchived: c.isActive === false || c.isArchived === true,
+          archivedAt: c.archivedAt || (c.isActive === false ? c.updatedAt : null),
           createdAt: c.createdAt,
         };
       })

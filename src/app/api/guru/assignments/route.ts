@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, CourseClass, ClassPost, Submission, Quiz } from "@/models";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 export async function GET(req: Request) {
   const { session, error } = await requireRole(["guru", "admin"]);
@@ -191,6 +192,16 @@ export async function POST(req: Request) {
       if (session.role === "guru" && targetClass.teacherId.toString() !== session.id) {
         return NextResponse.json(
           { success: false, message: "Akses ditolak: Anda bukan pengampu kelas ini" },
+          { status: 403 }
+        );
+      }
+      if (isCourseClassArchived(targetClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat membuat tugas baru.",
+          },
           { status: 403 }
         );
       }

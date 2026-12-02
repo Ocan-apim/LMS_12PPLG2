@@ -3,13 +3,20 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { CourseClass, Material } from "@/models";
 import { validateFields } from "@/lib/profanity-filter";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { session, error } = await requireRole(["guru", "admin", "siswa"]);
+  const { session, error } = await requireRole([
+    "guru",
+    "admin",
+    "siswa",
+    "kurikulum",
+    "kepsek",
+  ]);
   if (error || !session) return error;
 
   try {
@@ -71,6 +78,17 @@ export async function POST(req: Request, context: RouteContext) {
     if (session.role === "guru" && courseClass.teacherId.toString() !== session.id) {
       return NextResponse.json(
         { success: false, message: "Akses ditolak: Anda bukan pengampu kelas ini" },
+        { status: 403 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat menambahkan materi baru.",
+        },
         { status: 403 }
       );
     }
@@ -155,6 +173,17 @@ export async function DELETE(req: Request, context: RouteContext) {
     ) {
       return NextResponse.json(
         { success: false, message: "Akses ditolak: Anda bukan pengampu kelas ini" },
+        { status: 403 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat menghapus materi.",
+        },
         { status: 403 }
       );
     }

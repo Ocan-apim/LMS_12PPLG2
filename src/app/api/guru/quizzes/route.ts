@@ -3,6 +3,44 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Quiz, CourseClass, ClassPost } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
+
+const MAX_QUIZ_DURATION_MINUTES = 300;
+const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
+
+function resolveValidatedDurationSeconds(
+  durationMinutes: unknown,
+  durationSeconds: unknown
+): { value?: number; error?: string } {
+  if (durationMinutes !== undefined && durationMinutes !== null && durationMinutes !== "") {
+    const mins = Number(durationMinutes);
+    if (!Number.isFinite(mins) || mins <= 0) {
+      return { error: "Durasi waktu (menit) harus berupa angka positif yang valid." };
+    }
+    if (mins > MAX_QUIZ_DURATION_MINUTES) {
+      return {
+        error: `Durasi waktu maksimal adalah ${MAX_QUIZ_DURATION_MINUTES} menit.`,
+      };
+    }
+    return { value: Math.round(mins * 60) };
+  }
+
+  if (durationSeconds !== undefined && durationSeconds !== null && durationSeconds !== "") {
+    const secs = Number(durationSeconds);
+    if (!Number.isFinite(secs) || secs <= 0) {
+      return { error: "Durasi waktu kuis harus lebih besar dari 0." };
+    }
+    if (secs > MAX_QUIZ_DURATION_SECONDS) {
+      return {
+        error: `Durasi waktu maksimal adalah ${MAX_QUIZ_DURATION_MINUTES} menit.`,
+      };
+    }
+    return { value: Math.round(secs) };
+  }
+
+  return { value: 600 }; // sensible 10-minute default if omitted
+}
 
 export async function GET(req: Request) {
   const { session, error } = await requireRole(["guru", "admin"]);
@@ -43,11 +81,23 @@ export async function POST(req: Request) {
     const {
       title,
       courseClassId,
+      durationMinutes,
       durationSeconds,
       questions,
       totalPoints,
       dueDate,
     } = body;
+
+    const resolvedDuration = resolveValidatedDurationSeconds(
+      durationMinutes,
+      durationSeconds
+    );
+    if (resolvedDuration.error || !resolvedDuration.value) {
+      return NextResponse.json(
+        { success: false, message: resolvedDuration.error || "Durasi kuis tidak valid" },
+        { status: 400 }
+      );
+    }
 
     if (!title || !title.trim()) {
       return NextResponse.json(
@@ -78,17 +128,41 @@ export async function POST(req: Request) {
       );
     }
 
+    if (String(courseClass.teacherId) !== session.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Akses ditolak: Anda bukan pengampu kelas ini",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat membuat kuis baru.",
+        },
+        { status: 403 }
+      );
+    }
+
     const sanitizedQuestions = (Array.isArray(questions) ? questions : []).map((q: Record<string, unknown>, idx: number) => {
-      const qText = String(q?.question || q?.prompt || `Pertanyaan ${idx + 1}`).trim();
+      const qText = sanitizeQuizRichText(
+        q?.question ?? q?.prompt ?? `Pertanyaan ${idx + 1}`
+      );
       const rawPts = q?.points !== undefined && q?.points !== null ? Number(q.points) : 10;
       const rawPtsFalse =
         q?.pointsFalse !== undefined && q?.pointsFalse !== null ? Number(q.pointsFalse) : 0;
+      const rawImg = typeof q?.imageUrl === "string" ? q.imageUrl.trim() : "";
 
       return {
         id: String(q?.id || `q-${idx + 1}-${Date.now()}`),
         question: qText || `Pertanyaan ${idx + 1}`,
         type: q?.type === "essay" ? ("essay" as const) : ("pilihan_ganda" as const),
-        imageUrl: q?.imageUrl ? String(q.imageUrl) : undefined,
+        imageUrl: rawImg && isSafeQuizImageUrl(rawImg) ? rawImg : undefined,
         options: Array.isArray(q?.options) ? q.options.map((o: unknown) => String(o || "").trim()) : [],
         correctAnswer: q?.correctAnswer !== undefined && q?.correctAnswer !== "" ? q.correctAnswer : 0,
         points: Number.isFinite(rawPts) ? rawPts : 10,
@@ -117,7 +191,7 @@ export async function POST(req: Request) {
       description: body.description ? String(body.description).trim() : undefined,
       teacherId: session.id,
       courseClassId,
-      durationSeconds: Number(durationSeconds) || 60,
+      durationSeconds: resolvedDuration.value,
       questions: sanitizedQuestions,
       totalPoints: rawTotalPoints,
       maxRawPoints: computedMaxRawPoints,

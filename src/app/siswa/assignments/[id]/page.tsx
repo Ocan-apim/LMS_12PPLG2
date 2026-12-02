@@ -81,6 +81,8 @@ interface AssignmentDetail {
     gradedAt?: string | null;
   } | null;
   comments: CommentItem[];
+  isArchivedClass?: boolean;
+  isReadOnly?: boolean;
   isStaffView?: boolean;
   currentUserRole?: string;
   currentUserId?: string;
@@ -504,7 +506,7 @@ export default function SiswaAssignmentDetailPage({ params }: PageProps) {
             currentUserRole={assignment.currentUserRole || "siswa"}
             apiEndpoint={`/api/guru/assignments/${id}/comments`}
             onCommentsUpdated={(updated) => setComments(updated)}
-            canComment={!assignment.isStaffView}
+            canComment={!assignment.isStaffView && !assignment.isArchivedClass}
             title="Diskusi & Komentar Tugas"
           />
         </div>
@@ -686,8 +688,8 @@ export default function SiswaAssignmentDetailPage({ params }: PageProps) {
                   </div>
                 )}
 
-                {/* Re-submit Button (allowed if not yet graded) */}
-                {!isGraded && (
+                {/* Re-submit Button (allowed if not yet graded and not archived) */}
+                {!isGraded && !assignment.isArchivedClass && (
                   <button
                     onClick={() => setIsResubmitting(true)}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 shadow-xs transition hover:border-[#674ce7] hover:text-[#674ce7]"
@@ -695,6 +697,15 @@ export default function SiswaAssignmentDetailPage({ params }: PageProps) {
                     Ubah / Kumpulkan Ulang
                   </button>
                 )}
+              </div>
+            ) : assignment.isArchivedClass ? (
+              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center space-y-1">
+                <p className="text-xs font-bold text-slate-800">
+                  Kelas Arsip (Baca-Saja)
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Kelas Mapel ini telah diarsipkan. Pengumpulan tugas baru sudah ditutup.
+                </p>
               </div>
             ) : (
               /* State B: Not Submitted OR Re-submitting Form */

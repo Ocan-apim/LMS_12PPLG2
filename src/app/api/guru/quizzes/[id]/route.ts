@@ -4,13 +4,19 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Quiz, CourseClass } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
+import { deleteStoredFile } from "@/lib/storage";
+
+const MAX_QUIZ_DURATION_MINUTES = 300;
+const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { session, error } = await requireRole(["guru", "admin", "kepsek"]);
+  const { session, error } = await requireRole(["guru", "admin", "kurikulum", "kepsek"]);
   if (error || !session) return error;
 
   try {
@@ -24,7 +30,10 @@ export async function GET(_req: Request, context: RouteContext) {
 
     await connectDB();
 
-    const quiz = await Quiz.findById(id).populate("courseClassId", "name code teacherId studentIds");
+    const quiz = await Quiz.findById(id).populate(
+      "courseClassId",
+      "name code teacherId studentIds isActive isArchived archivedAt"
+    );
     if (!quiz) {
       return NextResponse.json(
         { success: false, message: "Kuis tidak ditemukan" },
@@ -36,7 +45,7 @@ export async function GET(_req: Request, context: RouteContext) {
       const quizTeacherId = String(quiz.teacherId || "");
       const classTeacherId =
         quiz.courseClassId && typeof quiz.courseClassId === "object"
-          ? String((quiz.courseClassId as any).teacherId || "")
+          ? String((quiz.courseClassId as { teacherId?: unknown }).teacherId || "")
           : "";
       if (quizTeacherId !== session.id && classTeacherId !== session.id) {
         return NextResponse.json(
@@ -75,11 +84,28 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
+    const parentCourseClass = existingQuiz.courseClassId
+      ? await CourseClass.findById(existingQuiz.courseClassId)
+          .select("teacherId isActive isArchived")
+          .lean()
+      : null;
+
+    if (parentCourseClass && isCourseClassArchived(parentCourseClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat mengubah kuis.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (session.role === "guru" && String(existingQuiz.teacherId) !== session.id) {
-      const courseClass = existingQuiz.courseClassId
-        ? await CourseClass.findById(existingQuiz.courseClassId).select("teacherId").lean()
-        : null;
-      if (!courseClass || String((courseClass as any).teacherId) !== session.id) {
+      if (
+        !parentCourseClass ||
+        String((parentCourseClass as { teacherId?: unknown }).teacherId) !== session.id
+      ) {
         return NextResponse.json(
           { success: false, message: "Akses ditolak: Anda bukan pemilik kuis ini" },
           { status: 403 }
@@ -88,7 +114,16 @@ export async function PUT(req: Request, context: RouteContext) {
     }
 
     const body = await req.json();
-    const { title, description, durationSeconds, questions, totalPoints, dueDate, isPublished } = body;
+    const {
+      title,
+      description,
+      durationMinutes,
+      durationSeconds,
+      questions,
+      totalPoints,
+      dueDate,
+      isPublished,
+    } = body;
 
     if (title !== undefined && !String(title).trim()) {
       return NextResponse.json(
@@ -97,20 +132,56 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
+    let validatedDurationSeconds: number | undefined = undefined;
+    if (durationMinutes !== undefined && durationMinutes !== null && durationMinutes !== "") {
+      const mins = Number(durationMinutes);
+      if (!Number.isFinite(mins) || mins <= 0 || mins > MAX_QUIZ_DURATION_MINUTES) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Durasi waktu (menit) harus antara 1 hingga ${MAX_QUIZ_DURATION_MINUTES} menit.`,
+          },
+          { status: 400 }
+        );
+      }
+      validatedDurationSeconds = Math.round(mins * 60);
+    } else if (durationSeconds !== undefined) {
+      const secs = Number(durationSeconds);
+      if (!Number.isFinite(secs) || secs <= 0 || secs > MAX_QUIZ_DURATION_SECONDS) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Durasi waktu kuis harus valid (maksimal ${MAX_QUIZ_DURATION_MINUTES} menit).`,
+          },
+          { status: 400 }
+        );
+      }
+      validatedDurationSeconds = Math.round(secs);
+    }
+
+    const previousImageUrls = new Set<string>(
+      (Array.isArray(existingQuiz.questions) ? existingQuiz.questions : [])
+        .map((q: { imageUrl?: string }) => (typeof q?.imageUrl === "string" ? q.imageUrl.trim() : ""))
+        .filter(Boolean)
+    );
+
     let sanitizedQuestions = undefined;
     let computedMaxRawPoints = undefined;
     if (Array.isArray(questions)) {
       sanitizedQuestions = questions.map((q: Record<string, unknown>, idx: number) => {
-        const qText = String(q?.question || q?.prompt || `Pertanyaan ${idx + 1}`).trim();
+        const qText = sanitizeQuizRichText(
+          q?.question ?? q?.prompt ?? `Pertanyaan ${idx + 1}`
+        );
         const rawPts = q?.points !== undefined && q?.points !== null ? Number(q.points) : 10;
         const rawPtsFalse =
           q?.pointsFalse !== undefined && q?.pointsFalse !== null ? Number(q.pointsFalse) : 0;
+        const rawImg = typeof q?.imageUrl === "string" ? q.imageUrl.trim() : "";
 
         return {
           id: String(q?.id || `q-${idx + 1}-${Date.now()}`),
           question: qText || `Pertanyaan ${idx + 1}`,
           type: q?.type === "essay" ? ("essay" as const) : ("pilihan_ganda" as const),
-          imageUrl: q?.imageUrl ? String(q.imageUrl) : undefined,
+          imageUrl: rawImg && isSafeQuizImageUrl(rawImg) ? rawImg : undefined,
           options: Array.isArray(q?.options) ? q.options.map((o: unknown) => String(o || "").trim()) : [],
           correctAnswer: q?.correctAnswer !== undefined && q?.correctAnswer !== "" ? q.correctAnswer : 0,
           points: Number.isFinite(rawPts) ? rawPts : 10,
@@ -123,7 +194,9 @@ export async function PUT(req: Request, context: RouteContext) {
     const updateFields: Record<string, unknown> = {};
     if (title !== undefined) updateFields.title = String(title).trim();
     if (description !== undefined) updateFields.description = String(description).trim();
-    if (durationSeconds !== undefined) updateFields.durationSeconds = Number(durationSeconds) || 60;
+    if (validatedDurationSeconds !== undefined) {
+      updateFields.durationSeconds = validatedDurationSeconds;
+    }
     if (sanitizedQuestions !== undefined) updateFields.questions = sanitizedQuestions;
     if (computedMaxRawPoints !== undefined) {
       updateFields.totalPoints = computedMaxRawPoints;
@@ -138,6 +211,25 @@ export async function PUT(req: Request, context: RouteContext) {
       "courseClassId",
       "name code"
     );
+
+    // Clean up removed quiz images ONLY if no other quiz/question references them
+    if (sanitizedQuestions !== undefined && previousImageUrls.size > 0) {
+      const nextImageUrls = new Set<string>(
+        sanitizedQuestions.map((q) => q.imageUrl || "").filter(Boolean)
+      );
+      for (const oldUrl of previousImageUrls) {
+        if (!nextImageUrls.has(oldUrl)) {
+          const stillReferenced = await Quiz.findOne({
+            "questions.imageUrl": oldUrl,
+          })
+            .select("_id")
+            .lean();
+          if (!stillReferenced) {
+            await deleteStoredFile(oldUrl);
+          }
+        }
+      }
+    }
 
     return NextResponse.json({ success: true, data: updated });
   } catch (err: unknown) {

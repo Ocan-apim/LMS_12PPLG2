@@ -451,34 +451,50 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
 
     // 4. Validate and update Email
     if (body.email !== undefined) {
-      const normalizedEmail = String(body.email).trim().toLowerCase();
-      if (!normalizedEmail || !EMAIL_REGEX.test(normalizedEmail)) {
-        return NextResponse.json(
-          { success: false, message: "Format email tidak valid" },
-          { status: 400 }
-        );
-      }
+      const normalizedEmail =
+        body.email === null ? "" : String(body.email).trim().toLowerCase();
 
-      if (normalizedEmail !== user.email) {
-        const existingEmail = await User.findOne({
-          email: normalizedEmail,
-          _id: { $ne: session.id },
-        })
-          .select("_id")
-          .lean();
-
-        if (existingEmail) {
+      if (!normalizedEmail) {
+        if (session.role === "siswa") {
+          if (user.email) {
+            user.set("email", undefined);
+            hasChanges = true;
+          }
+        } else {
           return NextResponse.json(
-            {
-              success: false,
-              message: "Email sudah digunakan oleh pengguna lain",
-            },
+            { success: false, message: "Format email tidak valid" },
+            { status: 400 }
+          );
+        }
+      } else {
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
+          return NextResponse.json(
+            { success: false, message: "Format email tidak valid" },
             { status: 400 }
           );
         }
 
-        user.email = normalizedEmail;
-        hasChanges = true;
+        if (normalizedEmail !== user.email) {
+          const existingEmail = await User.findOne({
+            email: normalizedEmail,
+            _id: { $ne: session.id },
+          })
+            .select("_id")
+            .lean();
+
+          if (existingEmail) {
+            return NextResponse.json(
+              {
+                success: false,
+                message: "Email sudah digunakan oleh pengguna lain",
+              },
+              { status: 400 }
+            );
+          }
+
+          user.email = normalizedEmail;
+          hasChanges = true;
+        }
       }
     }
 

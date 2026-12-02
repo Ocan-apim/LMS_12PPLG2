@@ -10,7 +10,8 @@ import {
 } from "@/lib/teacher-class-cleanup";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, ClassModel, Subject } from "@/models";
+import { User, ClassModel } from "@/models";
+import { getTeacherAssignedSubjectsAndRombels } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -37,14 +38,19 @@ export async function GET(_req: Request, context: RouteContext) {
       );
     }
 
-    const deletionSummary = await getTeacherDeletionSummary(id);
+    const [deletionSummary, subjectAssignments] = await Promise.all([
+      getTeacherDeletionSummary(id),
+      getTeacherAssignedSubjectsAndRombels(id),
+    ]);
 
     return NextResponse.json({
       success: true,
       data: {
         ...teacher,
+        subjectAssignments,
         deletionSummary,
       },
+      subjectAssignments,
       deletionSummary,
     });
   } catch (err: unknown) {
@@ -80,6 +86,7 @@ export async function PUT(req: Request, context: RouteContext) {
       lastEducation,
       photoUrl,
       subjects,
+      subjectAssignments,
       joinDate,
       tahunBergabung,
       isHomeroomTeacher,
@@ -91,13 +98,14 @@ export async function PUT(req: Request, context: RouteContext) {
       requireActivation,
     } = body;
 
-    if (Array.isArray(subjects) && subjects.length > 2) {
+    if (subjects !== undefined || subjectAssignments !== undefined) {
       return NextResponse.json(
         {
           success: false,
-          message: "Guru hanya dapat mengajar maksimal 2 mata pelajaran.",
+          message:
+            "Penugasan mata pelajaran dan rombel guru dikelola oleh peran Kurikulum.",
         },
-        { status: 400 }
+        { status: 403 }
       );
     }
 
@@ -145,9 +153,13 @@ export async function PUT(req: Request, context: RouteContext) {
       setFields.email = email ? email.toLowerCase().trim() : currentTeacher.email;
     if (degree !== undefined)
       setFields.degree = degree ? degree.trim() : undefined;
-    if (lastEducation !== undefined) setFields.lastEducation = lastEducation;
+    if (
+      typeof lastEducation === "string" &&
+      lastEducation.trim().length > 0
+    ) {
+      setFields.lastEducation = lastEducation.trim();
+    }
     if (photoUrl !== undefined) setFields.photoUrl = photoUrl;
-    if (Array.isArray(subjects)) setFields.subjects = subjects;
     if (joinDate !== undefined)
       setFields.joinDate = joinDate ? new Date(joinDate) : currentTeacher.joinDate;
     if (isHomeroomTeacher !== undefined)
@@ -236,29 +248,32 @@ export async function PUT(req: Request, context: RouteContext) {
       updateQuery.$set.mustChangePassword = mustChangePassword;
     }
 
-    // Sync subjects teacherIds
-    if (Array.isArray(subjects)) {
-      await Subject.updateMany(
-        { teacherIds: id, _id: { $nin: subjects } },
-        { $pull: { teacherIds: id } }
-      );
-      if (subjects.length > 0) {
-        await Subject.updateMany(
-          { _id: { $in: subjects } },
-          { $addToSet: { teacherIds: id } }
-        );
-      }
-    }
-
     const updated = await User.findByIdAndUpdate(id, updateQuery, {
       new: true,
       runValidators: true,
     })
-      .populate("subjects", "name code category")
+      .populate({
+        path: "subjects",
+        select: "name code category departmentId",
+        populate: { path: "departmentId", select: "name code" },
+      })
       .populate("homeroomClassId", "name grade")
       .select("-password");
 
-    return NextResponse.json({ success: true, data: updated });
+    const updatedSubjectAssignments =
+      await getTeacherAssignedSubjectsAndRombels(id);
+
+    return NextResponse.json({
+      success: true,
+      data: updated
+        ? {
+            ...(typeof updated.toObject === "function"
+              ? updated.toObject()
+              : updated),
+            subjectAssignments: updatedSubjectAssignments,
+          }
+        : updated,
+    });
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : "Gagal memperbarui data guru";

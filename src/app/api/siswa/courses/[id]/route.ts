@@ -105,19 +105,47 @@ export async function GET(req: Request, context: RouteContext) {
       }
     }
 
-    if (!courseClass || courseClass.isActive === false) {
+    if (!courseClass) {
       return NextResponse.json(
         { success: false, message: "Kelas tidak ditemukan atau belum aktif" },
         { status: 404 }
       );
     }
 
-    // If courseClass has a rombel and we haven't loaded siblings yet, load them
-    if (courseClass.classRombelId && siblingClasses.length === 0) {
+    const isArchivedClass =
+      courseClass.isActive === false || courseClass.isArchived === true;
+
+    if (isStudent && isArchivedClass) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Kelas ini telah diarsipkan dan hanya dapat diakses oleh Admin.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (
+      session.role === "guru" &&
+      String(courseClass.teacherId?._id || courseClass.teacherId || "") !==
+        session.id
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Akses ditolak: Anda bukan pengampu kelas ini",
+        },
+        { status: 403 }
+      );
+    }
+
+    // If courseClass is active, has a rombel, and we haven't loaded siblings yet, load them
+    if (!isArchivedClass && courseClass.classRombelId && siblingClasses.length === 0) {
       const rombelId = courseClass.classRombelId._id || courseClass.classRombelId;
       siblingClasses = await CourseClass.find({
         classRombelId: rombelId,
         isActive: true,
+        isArchived: { $ne: true },
       })
         .populate("teacherId", "name email degree nip")
         .populate("subjectId", "name code category")
@@ -151,14 +179,20 @@ export async function GET(req: Request, context: RouteContext) {
       );
     }
 
-    // Auto-heal enrollment ONLY if student is accessing an automatic-rombel class
-    if (isStudent && isAutoRombelClass && !rawStudentIds.includes(session.id) && isMemberByRombel) {
+    // Auto-heal enrollment ONLY if student is accessing an ACTIVE automatic-rombel class
+    if (
+      !isArchivedClass &&
+      isStudent &&
+      isAutoRombelClass &&
+      !rawStudentIds.includes(session.id) &&
+      isMemberByRombel
+    ) {
       await CourseClass.findByIdAndUpdate(courseClass._id, {
         $addToSet: { studentIds: session.id },
       });
     }
 
-    // Assignments in this class
+    // Assignments in this class (include historical assignments when inspecting an archived class)
     const rombelId = courseClass.classRombelId?._id || courseClass.classRombelId;
     const teacherId = courseClass.teacherId?._id || courseClass.teacherId;
 
@@ -167,8 +201,10 @@ export async function GET(req: Request, context: RouteContext) {
         { courseClassId: targetCourseId },
         ...(rombelId && teacherId ? [{ classId: rombelId, teacherId }] : []),
       ],
-      isArchived: { $ne: true },
-      isPublished: true,
+      title: { $not: /forum[\s_-]*diskusi/i },
+      ...(isArchivedClass
+        ? {}
+        : { isArchived: { $ne: true }, isPublished: true }),
     };
 
     const assignments = await Assignment.find(assignmentQuery)
@@ -210,10 +246,10 @@ export async function GET(req: Request, context: RouteContext) {
       };
     });
 
-    // Quizzes in this class
+    // Quizzes in this class (include historical quizzes when inspecting an archived class)
     const quizzes = await Quiz.find({
       courseClassId: targetCourseId,
-      isPublished: true,
+      ...(isArchivedClass ? {} : { isPublished: true }),
     })
       .select("_id title description durationSeconds totalPoints maxRawPoints questions totalQuestions dueDate createdAt")
       .sort({ dueDate: 1, createdAt: -1 })
@@ -267,10 +303,10 @@ export async function GET(req: Request, context: RouteContext) {
       .sort({ createdAt: -1 })
       .lean();
 
-    // Published Materials
+    // Published Materials (include all materials when inspecting an archived class)
     const materials = await Material.find({
       courseClassId: targetCourseId,
-      isPublished: true,
+      ...(isArchivedClass ? {} : { isPublished: true }),
     })
       .sort({ createdAt: -1 })
       .lean();
@@ -335,7 +371,11 @@ export async function GET(req: Request, context: RouteContext) {
         materials,
         sharedFiles,
         siblingClasses: formattedSiblingClasses,
-        isReadOnly: isReadOnlyStaff,
+        isArchived: isArchivedClass,
+        archivedAt:
+          courseClass.archivedAt ||
+          (isArchivedClass ? courseClass.updatedAt : null),
+        isReadOnly: isReadOnlyStaff || isArchivedClass,
         currentUserRole: session.role,
         currentUserId: session.id,
       },

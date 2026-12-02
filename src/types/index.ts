@@ -71,7 +71,7 @@ export interface IClassData {
 export interface IStudentData {
   _id: string;
   name: string;
-  email: string;
+  email?: string;
   nisn: string;
   gender: "Laki-laki" | "Perempuan";
   birthPlace: string;

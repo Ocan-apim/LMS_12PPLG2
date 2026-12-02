@@ -18,7 +18,7 @@ import { Button, Spinner } from "@/components/ui";
 interface UserItem {
   _id: string;
   name: string;
-  email: string;
+  email?: string;
   loginUsername?: string;
   isActivated?: boolean;
   mustChangePassword?: boolean;
@@ -149,7 +149,7 @@ export default function AdminUsersPage() {
     setEditingUser(u);
     setFormData({
       name: u.name,
-      email: u.email,
+      email: u.email || "",
       loginUsername: u.loginUsername || "",
       password: "",
       role: u.role,
@@ -415,7 +415,7 @@ export default function AdminUsersPage() {
               users.map((u) => (
                 <tr key={u._id} className="hover:bg-slate-50/80 transition">
                   <td className="py-4 px-6">
-                    <div className="font-mono text-xs font-semibold text-slate-900">{u.email}</div>
+                    <div className="font-mono text-xs font-semibold text-slate-900">{u.email || "-"}</div>
                     <div className="text-[11px] text-slate-500 font-medium">{u.name}</div>
                     {(u.role === "guru" || u.role === "kurikulum") && (
                       <div className="mt-0.5 text-[11px] font-mono text-blue-600">
@@ -532,7 +532,7 @@ export default function AdminUsersPage() {
                 <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
                   {deleteTarget.role === "guru"
                     ? "Apakah Anda yakin ingin menghapus akun guru ini? Tindakan ini juga akan menghapus seluruh Kelas Mapel yang terhubung dengan guru tersebut beserta data kelas terkait. Data yang terhapus mungkin tidak dapat dipulihkan."
-                    : `Apakah Anda yakin ingin menghapus akun ${deleteTarget.name} (${deleteTarget.email})? Tindakan ini tidak dapat dibatalkan.`}
+                    : `Apakah Anda yakin ingin menghapus akun ${deleteTarget.name}${deleteTarget.email ? ` (${deleteTarget.email})` : ""}? Tindakan ini tidak dapat dibatalkan.`}
                 </p>
               </div>
             </div>
@@ -647,13 +647,19 @@ export default function AdminUsersPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email Institusi <span className="text-rose-500">*</span>
+                    {formData.role === "siswa" ? (
+                      "Email Akun (Opsional)"
+                    ) : (
+                      <>
+                        Email Institusi <span className="text-rose-500">*</span>
+                      </>
+                    )}
                   </label>
                   <input
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    required
+                    required={formData.role !== "siswa"}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>

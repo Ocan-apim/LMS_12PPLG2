@@ -39,7 +39,7 @@ export async function PUT(req: Request, context: RouteContext) {
     await connectDB();
     const body = await req.json();
 
-    const { name, code, category, departmentId, grade, teacherIds, description, isActive } = body;
+    const { name, code, category, departmentId, grade, description, isActive } = body;
 
     const updated = await Subject.findByIdAndUpdate(
       id,
@@ -49,7 +49,6 @@ export async function PUT(req: Request, context: RouteContext) {
         category,
         departmentId: category === "Kejuruan" && departmentId ? departmentId : undefined,
         grade,
-        teacherIds: Array.isArray(teacherIds) ? teacherIds : undefined,
         description,
         isActive: isActive !== undefined ? isActive : true,
       },

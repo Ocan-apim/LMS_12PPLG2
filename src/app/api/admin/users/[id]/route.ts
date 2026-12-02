@@ -13,6 +13,9 @@ import {
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { User } from "@/models";
+import { ensureUserEmailIndex } from "@/models/User";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -68,6 +71,7 @@ export async function PATCH(req: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     await connectDB();
+    await ensureUserEmailIndex();
     const body = await req.json();
 
     const currentUser = await User.findById(id);
@@ -107,8 +111,51 @@ export async function PATCH(req: Request, context: RouteContext) {
 
     const targetRole = role || currentUser.role;
     const updateData: Record<string, unknown> = {};
+    const unsetData: Record<string, 1> = {};
     if (name) updateData.name = name.trim();
-    if (email) updateData.email = email.toLowerCase().trim();
+    if (Object.prototype.hasOwnProperty.call(body, "email") && email !== undefined) {
+      if (email === null || (typeof email === "string" && email.trim() === "")) {
+        if (targetRole === "siswa") {
+          unsetData.email = 1;
+        } else {
+          return NextResponse.json(
+            { success: false, message: "Email wajib diisi untuk peran ini" },
+            { status: 400 }
+          );
+        }
+      } else if (typeof email !== "string") {
+        return NextResponse.json(
+          { success: false, message: "Format email tidak valid" },
+          { status: 400 }
+        );
+      } else {
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
+          return NextResponse.json(
+            { success: false, message: "Format email tidak valid" },
+            { status: 400 }
+          );
+        }
+        const existingEmail = await User.findOne({
+          email: normalizedEmail,
+          _id: { $ne: id },
+        })
+          .select("_id")
+          .lean();
+        if (existingEmail) {
+          return NextResponse.json(
+            { success: false, message: "Email sudah digunakan" },
+            { status: 400 }
+          );
+        }
+        updateData.email = normalizedEmail;
+      }
+    } else if (targetRole !== "siswa" && !currentUser.email) {
+      return NextResponse.json(
+        { success: false, message: "Email wajib diisi untuk peran ini" },
+        { status: 400 }
+      );
+    }
     if (role) updateData.role = role;
     if (isActive !== undefined) updateData.isActive = isActive;
     if (nip !== undefined) updateData.nip = nip ? String(nip).trim() : undefined;
@@ -172,7 +219,11 @@ export async function PATCH(req: Request, context: RouteContext) {
       updateData.mustChangePassword = mustChangePassword;
     }
 
-    const updated = await User.findByIdAndUpdate(id, updateData, {
+    const updateOp: Record<string, unknown> = {};
+    if (Object.keys(updateData).length > 0) updateOp.$set = updateData;
+    if (Object.keys(unsetData).length > 0) updateOp.$unset = unsetData;
+
+    const updated = await User.findByIdAndUpdate(id, updateOp, {
       new: true,
     })
       .select("-password")

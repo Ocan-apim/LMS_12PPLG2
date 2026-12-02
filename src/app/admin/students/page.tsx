@@ -23,7 +23,7 @@ import {
 interface StudentItem {
   _id: string;
   name: string;
-  email: string;
+  email?: string;
   nis?: string;
   nisn: string;
   gender: "Laki-laki" | "Perempuan";

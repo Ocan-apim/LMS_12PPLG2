@@ -47,7 +47,6 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
     { href: "/admin/classes", label: "Manajemen Kelas", icon: "classes" },
     { href: "/admin/departments", label: "Manajemen Jurusan", icon: "departments" },
     { href: "/admin/subjects", label: "Mata Pelajaran", icon: "subjects" },
-    { href: "/admin/academic-years", label: "Tahun Ajaran", icon: "academic" },
     { href: "/admin/support", label: "Bantuan Siswa", icon: "support" },
     { href: "/admin/profile", label: "Profil", icon: "users" },
   ],
@@ -61,6 +60,8 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   kurikulum: [
     { href: "/kurikulum", label: "Dashboard", icon: "dashboard" },
     { href: "/kurikulum/teachers", label: "Data Guru", icon: "teachers" },
+    { href: "/kurikulum/assignments", label: "Penugasan Mapel", icon: "subjects" },
+    { href: "/kurikulum/academic-years", label: "Tahun Ajaran", icon: "schedule" },
     { href: "/kurikulum/grades/classes", label: "Nilai Kelas", icon: "grades" },
     { href: "/kurikulum/grades/subjects", label: "Nilai Mapel", icon: "academic" },
     { href: "/kurikulum/reports", label: "Laporan", icon: "reports" },

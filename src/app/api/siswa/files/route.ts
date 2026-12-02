@@ -14,12 +14,17 @@ export async function GET(_req: Request) {
     const joinedClasses: any[] = await CourseClass.find({
       studentIds: session.id,
       isActive: true,
+      isArchived: { $ne: true },
     })
       .populate("teacherId", "name title degree email")
       .populate("subjectId", "name code category description")
       .lean();
 
     const joinedClassIds = joinedClasses.map((c) => c._id);
+    const classSubjectMap = new Map<string, string>();
+    joinedClasses.forEach((c: any) => {
+      classSubjectMap.set(String(c._id), c.subjectId?.name || c.name);
+    });
 
     if (joinedClassIds.length === 0) {
       return NextResponse.json({
@@ -65,6 +70,7 @@ export async function GET(_req: Request) {
     // Class shared files
     joinedClasses.forEach((c: any) => {
       if (Array.isArray(c.sharedFiles)) {
+        const subjectLabel = c.subjectId?.name || c.name;
         c.sharedFiles.forEach((f: any) => {
           allFiles.push({
             name: f.name,
@@ -72,8 +78,8 @@ export async function GET(_req: Request) {
             type: f.type || "pdf",
             size: f.size || "1.0 MB",
             uploadedAt: f.uploadedAt || c.updatedAt || new Date(),
-            className: c.name,
-            subjectName: c.subjectId?.name || c.name,
+            className: subjectLabel,
+            subjectName: subjectLabel,
             downloadUrl: `/api/files/download?path=${encodeURIComponent(f.url)}&name=${encodeURIComponent(f.name)}`,
           });
         });
@@ -83,6 +89,10 @@ export async function GET(_req: Request) {
     // Material attachments
     materials.forEach((m: any) => {
       if (Array.isArray(m.attachments)) {
+        const subjectLabel =
+          classSubjectMap.get(String(m.courseClassId?._id || m.courseClassId || "")) ||
+          m.courseClassId?.name ||
+          "Materi";
         m.attachments.forEach((att: any) => {
           allFiles.push({
             name: att.name || m.title,
@@ -90,8 +100,8 @@ export async function GET(_req: Request) {
             type: att.type || "doc",
             size: att.size || "1.5 MB",
             uploadedAt: att.uploadedAt || m.createdAt || new Date(),
-            className: m.courseClassId?.name || "Materi",
-            subjectName: m.courseClassId?.name || "Materi",
+            className: subjectLabel,
+            subjectName: subjectLabel,
             downloadUrl: `/api/files/download?path=${encodeURIComponent(att.url)}&name=${encodeURIComponent(att.name || m.title)}`,
           });
         });
@@ -101,6 +111,10 @@ export async function GET(_req: Request) {
     // Assignment attachments
     assignments.forEach((a: any) => {
       if (Array.isArray(a.attachments)) {
+        const subjectLabel =
+          classSubjectMap.get(String(a.courseClassId?._id || a.courseClassId || "")) ||
+          a.courseClassId?.name ||
+          "Tugas";
         a.attachments.forEach((att: any) => {
           allFiles.push({
             name: att.name || a.title,
@@ -108,8 +122,8 @@ export async function GET(_req: Request) {
             type: att.type || "doc",
             size: att.size || "1.2 MB",
             uploadedAt: att.uploadedAt || a.createdAt || new Date(),
-            className: a.courseClassId?.name || "Tugas",
-            subjectName: a.courseClassId?.name || "Tugas",
+            className: subjectLabel,
+            subjectName: subjectLabel,
             downloadUrl: `/api/files/download?path=${encodeURIComponent(att.url)}&name=${encodeURIComponent(att.name || a.title)}`,
           });
         });

@@ -90,6 +90,29 @@ export interface OrphanClassInspectionResult {
     studentCount: number;
     academicYear: string;
   }>;
+  archivedCourseClasses: Array<{
+    _id: string;
+    name: string;
+    code: string;
+    subjectId: string | null;
+    subjectName: string;
+    subjectCode: string;
+    category: string;
+    teacherId: string | null;
+    teacherName: string;
+    isOrphaned: boolean;
+    rombelId: string | null;
+    rombelName: string;
+    academicYear: string;
+    studentCount: number;
+    assignmentCount: number;
+    quizCount: number;
+    materialCount: number;
+    submissionCount: number;
+    gradedSubmissionCount: number;
+    studentCommentCount: number;
+    archivedAt: string | null;
+  }>;
 }
 
 function countStudentCommentsInArray(comments?: any[]): number {
@@ -430,7 +453,11 @@ export async function deleteTeacherAndClasses(
       // Preserve historical student submissions, grades, and comments; deactivate class so it is archived safely
       await Promise.all([
         CourseClass.findByIdAndUpdate(cc._id, {
-          $set: { isActive: false },
+          $set: {
+            isActive: false,
+            isArchived: true,
+            archivedAt: new Date(),
+          },
         }),
         Assignment.updateMany(
           { courseClassId: cc._id },
@@ -581,6 +608,8 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
     [];
   const validLegacyUnassignedClasses: OrphanClassInspectionResult["validLegacyUnassignedClasses"] =
     [];
+  const archivedCourseClasses: OrphanClassInspectionResult["archivedCourseClasses"] =
+    [];
 
   for (const cc of allCourseClasses as any[]) {
     const rawTeacherId = cc.teacherId
@@ -591,6 +620,7 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
       ? String(cc.classRombelId._id || cc.classRombelId)
       : "";
     const rombelDoc = rawRombelId ? rombelById.get(rawRombelId) : null;
+    const isArchived = cc.isActive === false || cc.isArchived === true;
 
     if (!validTeacher) {
       // Orphaned class: no valid assigned Guru in the database
@@ -599,11 +629,12 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
         rombelDoc?.name || null
       );
 
-      if (!analysis.hasMeaningfulHistoricalRecords) {
-        // Genuinely empty orphan class -> remove from database along with empty child records
+      if (!analysis.hasMeaningfulHistoricalRecords && !isArchived) {
+        // Genuinely empty active orphan class -> remove from database along with empty child records
         await deleteEmptyCourseClassCascade(String(cc._id));
         removedEmptyOrphanClassIds.push(String(cc._id));
         removedEmptyOrphanClassNames.push(cc.name || String(cc._id));
+        continue;
       } else {
         // Orphaned class with meaningful student submissions/grades/comments -> preserve for Admin review
         orphanedClassesWithRecords.push({
@@ -621,11 +652,11 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
           submissionCount: analysis.submissionCount,
           gradedSubmissionCount: analysis.gradedSubmissionCount,
           studentCommentCount: analysis.studentCommentCount,
-          isActive: Boolean(cc.isActive),
+          isActive: !isArchived,
         });
       }
-    } else if (cc.isActive && !rawRombelId) {
-      // Class has a valid assigned Guru, but has no rombel assignment -> eligible for legacy one-time rombel assignment
+    } else if (!isArchived && !rawRombelId) {
+      // Active class has a valid assigned Guru, but has no rombel assignment -> eligible for legacy one-time rombel assignment
       const teacherDisplayName = `${validTeacher.name}${
         validTeacher.degree ? `, ${validTeacher.degree}` : ""
       }`;
@@ -640,6 +671,46 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
         academicYear: cc.academicYear || "-",
       });
     }
+
+    if (isArchived) {
+      const analysis = await analyzeCourseClassRecords(
+        cc,
+        rombelDoc?.name || null
+      );
+      const teacherDisplayName = validTeacher
+        ? `${validTeacher.name}${
+            validTeacher.degree ? `, ${validTeacher.degree}` : ""
+          }`
+        : "Guru Terhapus (Tidak Ditemukan)";
+      const subObj = cc.subjectId;
+      archivedCourseClasses.push({
+        _id: String(cc._id),
+        name: cc.name || rombelDoc?.name || "Kelas Mapel",
+        code: cc.code || "-",
+        subjectId: subObj?._id ? String(subObj._id) : null,
+        subjectName: subObj?.name || cc.name || "Mata Pelajaran",
+        subjectCode: subObj?.code || "-",
+        category: subObj?.category || "Umum",
+        teacherId: validTeacher ? String(validTeacher._id) : rawTeacherId || null,
+        teacherName: teacherDisplayName,
+        isOrphaned: !validTeacher,
+        rombelId: rawRombelId || null,
+        rombelName: rombelDoc?.name || "Belum Ditetapkan",
+        academicYear: cc.academicYear || "-",
+        studentCount: Array.isArray(cc.studentIds) ? cc.studentIds.length : 0,
+        assignmentCount: analysis.assignmentCount,
+        quizCount: analysis.quizCount,
+        materialCount: analysis.materialCount,
+        submissionCount: analysis.submissionCount,
+        gradedSubmissionCount: analysis.gradedSubmissionCount,
+        studentCommentCount: analysis.studentCommentCount,
+        archivedAt: cc.archivedAt
+          ? new Date(cc.archivedAt).toISOString()
+          : cc.updatedAt
+          ? new Date(cc.updatedAt).toISOString()
+          : null,
+      });
+    }
   }
 
   return {
@@ -647,5 +718,6 @@ export async function inspectAndCleanOrphanedClasses(): Promise<OrphanClassInspe
     removedEmptyOrphanClassNames,
     orphanedClassesWithRecords,
     validLegacyUnassignedClasses,
+    archivedCourseClasses,
   };
 }

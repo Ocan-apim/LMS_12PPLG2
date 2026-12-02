@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { Subject, User } from "@/models";
+import { Subject } from "@/models";
 
 export async function GET(req: Request) {
-  const { error } = await requireRole("admin");
+  const { error } = await requireRole(["admin", "kurikulum"]);
   if (error) return error;
 
   try {
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     await connectDB();
     const body = await req.json();
 
-    const { name, code, category, departmentId, grade, teacherIds, description } = body;
+    const { name, code, category, departmentId, grade, description } = body;
 
     if (!name || !code) {
       return NextResponse.json(
@@ -77,18 +77,10 @@ export async function POST(req: Request) {
       category: category || "Umum",
       departmentId: category === "Kejuruan" && departmentId ? departmentId : undefined,
       grade: grade || "Semua",
-      teacherIds: Array.isArray(teacherIds) ? teacherIds : [],
+      teacherIds: [],
       description,
       isActive: true,
     });
-
-    // Also update teachers' subjects list
-    if (Array.isArray(teacherIds) && teacherIds.length > 0) {
-      await User.updateMany(
-        { _id: { $in: teacherIds } },
-        { $addToSet: { subjects: subject._id } }
-      );
-    }
 
     const populated = await Subject.findById(subject._id)
       .populate("departmentId", "name code")

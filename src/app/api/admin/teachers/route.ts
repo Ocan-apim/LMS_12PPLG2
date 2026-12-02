@@ -7,7 +7,8 @@ import {
 } from "@/lib/activation";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, ClassModel, Subject } from "@/models";
+import { User, ClassModel, AcademicAssignment } from "@/models";
+import { checkSubjectRombelMajorCompatibility } from "@/lib/teacher-subject-assignments";
 
 export async function GET(req: Request) {
   const { error } = await requireRole("admin");
@@ -59,15 +60,31 @@ export async function GET(req: Request) {
           ? { name: -1 }
           : { name: 1 };
 
-    const [teachers, activeClasses] = await Promise.all([
+    const [teachers, activeClasses, allAssignments] = await Promise.all([
       User.find(query)
-        .populate("subjects", "name code category")
+        .populate({
+          path: "subjects",
+          select: "name code category departmentId",
+          populate: { path: "departmentId", select: "name code" },
+        })
         .populate("homeroomClassId", "name grade")
         .sort(sortOption)
         .select("-password")
         .lean(),
       ClassModel.find({ isActive: true, homeroomTeacherId: { $ne: null } })
         .select("_id name grade homeroomTeacherId")
+        .lean(),
+      AcademicAssignment.find({ isActive: true })
+        .populate({
+          path: "subjectId",
+          select: "name code category departmentId",
+          populate: { path: "departmentId", select: "name code" },
+        })
+        .populate({
+          path: "classId",
+          select: "name grade departmentId isActive",
+          populate: { path: "departmentId", select: "name code" },
+        })
         .lean(),
     ]);
 
@@ -85,11 +102,75 @@ export async function GET(req: Request) {
       }
     }
 
+    const assignmentsByTeacherId = new Map<string, any[]>();
+    for (const aa of allAssignments as any[]) {
+      if (!aa.teacherId || !aa.subjectId || !aa.classId) continue;
+      if (aa.classId.isActive === false) continue;
+      const tid = String(aa.teacherId);
+      if (!assignmentsByTeacherId.has(tid)) {
+        assignmentsByTeacherId.set(tid, []);
+      }
+      assignmentsByTeacherId.get(tid)!.push(aa);
+    }
+
     let formattedTeachers = (teachers as any[]).map((t) => {
       const assignedClass =
         walasClassMap.get(String(t._id)) || t.homeroomClassId;
+      const teacherAAs = assignmentsByTeacherId.get(String(t._id)) || [];
+
+      const subjectMap = new Map<
+        string,
+        {
+          subjectId: string;
+          subject: any;
+          rombels: Array<{ _id: string; name: string; grade: string; departmentId?: any }>;
+        }
+      >();
+
+      for (const s of t.subjects || []) {
+        if (s && s._id) {
+          subjectMap.set(String(s._id), {
+            subjectId: String(s._id),
+            subject: s,
+            rombels: [],
+          });
+        }
+      }
+
+      for (const aa of teacherAAs) {
+        const sid = String(aa.subjectId._id);
+        if (!subjectMap.has(sid)) {
+          subjectMap.set(sid, {
+            subjectId: sid,
+            subject: aa.subjectId,
+            rombels: [],
+          });
+        }
+        const entry = subjectMap.get(sid)!;
+        const compat = checkSubjectRombelMajorCompatibility(
+          aa.subjectId,
+          aa.classId
+        );
+        if (
+          compat.eligible &&
+          !entry.rombels.some((r) => r._id === String(aa.classId._id))
+        ) {
+          entry.rombels.push({
+            _id: String(aa.classId._id),
+            name: aa.classId.name,
+            grade: aa.classId.grade,
+            departmentId: aa.classId.departmentId || null,
+          });
+        }
+      }
+
+      const subjectAssignments = Array.from(subjectMap.values());
+      const mergedSubjects = subjectAssignments.map((sa) => sa.subject);
+
       return {
         ...t,
+        subjects: mergedSubjects,
+        subjectAssignments,
         isHomeroomTeacher: Boolean(assignedClass),
         homeroomClassId: assignedClass || null,
       };
@@ -126,6 +207,7 @@ export async function POST(req: Request) {
       lastEducation,
       photoUrl,
       subjects,
+      subjectAssignments,
       joinDate,
       tahunBergabung,
       isHomeroomTeacher,
@@ -133,19 +215,23 @@ export async function POST(req: Request) {
       phone,
     } = body;
 
-    if (!name || !email) {
-      return NextResponse.json(
-        { success: false, message: "Nama lengkap dan email wajib diisi" },
-        { status: 400 }
-      );
-    }
-
-    if (Array.isArray(subjects) && subjects.length > 2) {
+    if (
+      (Array.isArray(subjects) && subjects.length > 0) ||
+      (Array.isArray(subjectAssignments) && subjectAssignments.length > 0)
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: "Guru hanya dapat mengajar maksimal 2 mata pelajaran.",
+          message:
+            "Penugasan mata pelajaran dan rombel guru dikelola oleh peran Kurikulum.",
         },
+        { status: 403 }
+      );
+    }
+
+    if (!name || !email) {
+      return NextResponse.json(
+        { success: false, message: "Nama lengkap dan email wajib diisi" },
         { status: 400 }
       );
     }
@@ -229,6 +315,11 @@ export async function POST(req: Request) {
       }
     }
 
+    const validLastEducation =
+      typeof lastEducation === "string" && lastEducation.trim().length > 0
+        ? lastEducation.trim()
+        : undefined;
+
     const teacher = await User.create({
       name: name.trim(),
       email: email.toLowerCase().trim(),
@@ -240,9 +331,9 @@ export async function POST(req: Request) {
       activatedAt: null,
       nip: nip ? nip.trim() : undefined,
       degree: degree ? degree.trim() : undefined,
-      lastEducation: lastEducation || "S1 / Sarjana",
+      ...(validLastEducation ? { lastEducation: validLastEducation } : {}),
       photoUrl,
-      subjects: Array.isArray(subjects) ? subjects : [],
+      subjects: [],
       joinDate: parsedJoinDate,
       tahunBergabung: parsedTahunBergabung,
       joinYear: parsedJoinYear,
@@ -259,15 +350,12 @@ export async function POST(req: Request) {
       });
     }
 
-    if (Array.isArray(subjects) && subjects.length > 0) {
-      await Subject.updateMany(
-        { _id: { $in: subjects } },
-        { $addToSet: { teacherIds: teacher._id } }
-      );
-    }
-
     const populated = await User.findById(teacher._id)
-      .populate("subjects", "name code category")
+      .populate({
+        path: "subjects",
+        select: "name code category departmentId",
+        populate: { path: "departmentId", select: "name code" },
+      })
       .populate("homeroomClassId", "name grade")
       .select("-password");
 

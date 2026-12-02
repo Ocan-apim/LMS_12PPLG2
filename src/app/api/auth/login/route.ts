@@ -304,9 +304,7 @@ export async function POST(request: NextRequest) {
     const sessionUser: SessionUser = {
       id: authenticatedUser._id.toString(),
       name: authenticatedUser.name,
-      email:
-        authenticatedUser.email ||
-        `${authenticatedUser.nis || authenticatedUser.nisn || authenticatedUser._id}@siswa.smk.sch.id`,
+      email: authenticatedUser.email || "",
       role: authenticatedUser.role,
       loginUsername: authenticatedUser.loginUsername,
       isActivated: authenticatedUser.isActivated !== false,

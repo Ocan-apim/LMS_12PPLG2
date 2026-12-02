@@ -52,6 +52,12 @@ interface CourseClassDetail {
   password?: string;
   enrollmentMethod?: "rombel" | "invitation";
   bannerColor?: string;
+  subjectId?: {
+    _id: string;
+    name: string;
+    code: string;
+    category?: string;
+  };
   classRombelId?: {
     _id: string;
     name: string;
@@ -60,6 +66,8 @@ interface CourseClassDetail {
   studentIds: EnrolledStudent[];
   sharedFiles?: SharedFile[];
   assignments: ClassAssignment[];
+  isArchived?: boolean;
+  archivedAt?: string | null;
   isReadOnly?: boolean;
   currentUserRole?: string;
 }
@@ -544,7 +552,17 @@ export default function GuruClassDetailPage({
         </div>
       </div>
 
-      {courseClass.isReadOnly && (
+      {courseClass.isArchived ? (
+        <div className="rounded-2xl border border-slate-300 bg-slate-100 p-4 text-center shadow-xs">
+          <p className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
+            Kelas Arsip — Mode Riwayat (Baca-Saja)
+          </p>
+          <p className="mt-1 text-xs text-slate-700">
+            Kelas Mapel ini telah diarsipkan. Anda dapat meninjau riwayat materi, tugas, kuis, dan
+            submisi siswa, namun pembuatan tugas/kuis baru serta pengubahan data dinonaktifkan.
+          </p>
+        </div>
+      ) : courseClass.isReadOnly ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
           <p className="text-xs font-bold text-amber-800">
             Mode Pratinjau Staf ({courseClass.currentUserRole?.toUpperCase()})
@@ -553,13 +571,24 @@ export default function GuruClassDetailPage({
             Tampilan kelas ini bersifat baca-saja. Anda dapat memantau aktivitas kelas, namun tidak dapat membuat tugas/kuis, mengunggah berkas, atau memposting komentar.
           </p>
         </div>
-      )}
+      ) : null}
 
       {/* Hero Blue Banner matching Screenshot 1 Right */}
-      <div className="relative overflow-visible rounded-3xl bg-blue-600 p-8 sm:p-10 text-white shadow-sm">
+      <div
+        className={`relative overflow-visible rounded-3xl p-8 sm:p-10 text-white shadow-sm ${
+          courseClass.isArchived
+            ? "bg-gradient-to-r from-slate-800 to-slate-700"
+            : "bg-blue-600"
+        }`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-2">
+              {courseClass.subjectId?.name && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/25 px-3 py-1 text-[11px] font-extrabold text-white backdrop-blur-xs">
+                  Mapel: {courseClass.subjectId.name} ({courseClass.subjectId.code})
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
                 <Lock className="size-3" />
                 Rombel (Permanen):{" "}
@@ -582,53 +611,16 @@ export default function GuruClassDetailPage({
                 </button>
               )}
             </div>
-            {editingClassName ? (
-              <form onSubmit={handleSaveClassName} className="mt-2 flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={classNameInput}
-                  onChange={(e) => setClassNameInput(e.target.value)}
-                  className="rounded-xl border border-white/40 bg-white/95 px-3.5 py-2 text-base font-extrabold text-slate-900 focus:outline-none"
-                  placeholder="Nama Kelas Mapel"
-                  required
-                />
-                <button
-                  type="submit"
-                  disabled={savingClassName}
-                  className="rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-blue-700 hover:bg-blue-50 transition cursor-pointer"
-                >
-                  {savingClassName ? "Menyimpan..." : "Simpan"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingClassName(false)}
-                  className="rounded-xl bg-white/20 px-3 py-2 text-xs font-bold text-white hover:bg-white/30 transition cursor-pointer"
-                >
-                  Batal
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                  {courseClass.name}
-                </h2>
-                {!courseClass.isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClassNameInput(courseClass.name);
-                      setEditingClassName(true);
-                    }}
-                    className="rounded-xl bg-white/15 p-2 text-white hover:bg-white/25 transition cursor-pointer"
-                    title="Ubah Nama Kelas Mapel"
-                  >
-                    <Edit2 className="size-4" />
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+                {courseClass.name}
+              </h2>
+            </div>
             {courseClass.classRombelId?.name && (
               <p className="mt-1 text-xs text-blue-100 font-medium">
+                {courseClass.subjectId?.name
+                  ? `${courseClass.subjectId.name} • `
+                  : ""}
                 Rombel {courseClass.classRombelId.name} •{" "}
                 {studentsList.length} Siswa Terdaftar
               </p>
@@ -704,20 +696,22 @@ export default function GuruClassDetailPage({
               <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
                 Mulai pembelajaran dengan membuat tugas atau kuis untuk siswa di kelas ini.
               </p>
-              <div className="mt-4 flex items-center justify-center gap-2">
-                <Link
-                  href={`/guru/assignments/new?classId=${courseClass._id}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
-                >
-                  <Plus className="size-3.5" /> Buat Tugas
-                </Link>
-                <Link
-                  href={`/guru/quizzes/new?classId=${courseClass._id}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 transition"
-                >
-                  <HelpCircle className="size-3.5" /> Buat Kuis
-                </Link>
-              </div>
+              {!courseClass.isReadOnly && !courseClass.isArchived && (
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  <Link
+                    href={`/guru/assignments/new?classId=${courseClass._id}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
+                  >
+                    <Plus className="size-3.5" /> Buat Tugas
+                  </Link>
+                  <Link
+                    href={`/guru/quizzes/new?classId=${courseClass._id}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 transition"
+                  >
+                    <HelpCircle className="size-3.5" /> Buat Kuis
+                  </Link>
+                </div>
+              )}
             </div>
           ) : filteredPosts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-500 shadow-xs space-y-3">

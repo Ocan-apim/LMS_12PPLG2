@@ -1,54 +1,25 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { Quiz, Assignment, CourseClass, Submission, User } from "@/models";
+import { Quiz, Assignment, CourseClass, Submission } from "@/models";
 import mongoose from "mongoose";
+import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import {
-  calculateQuizMaxRawScore,
-  getQuestionPointsTrue,
-  getQuestionPointsFalse,
-  resolveSubmissionScoring,
-} from "@/lib/quiz-scoring";
+  MAX_QUIZ_VIOLATIONS,
+  draftAnswersToRecord,
+  finalizeQuizAttempt,
+  formatFinalizedQuizResult,
+  getRemainingSeconds,
+  isAttemptFinalized,
+  sanitizeQuestionsForStudent,
+  verifyStudentQuizClassMembership,
+} from "@/lib/quiz-session";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
-
-async function verifyStudentQuizClassMembership(
-  studentId: string,
-  courseClass: Record<string, any> | null
-): Promise<boolean> {
-  if (!courseClass) return false;
-  const studentIds = Array.isArray(courseClass.studentIds)
-    ? courseClass.studentIds.map((sid: unknown) => String(sid))
-    : [];
-  if (studentIds.includes(studentId)) return true;
-
-  const studentUser = (await User.findById(studentId)
-    .select("classId")
-    .lean()) as { classId?: unknown } | null;
-  const studentRombelId = studentUser?.classId ? String(studentUser.classId) : null;
-  if (!studentRombelId) return false;
-
-  const classRombelStr = courseClass.classRombelId
-    ? String(courseClass.classRombelId)
-    : null;
-  const assignedRombelStrs = Array.isArray(courseClass.assignedRombelIds)
-    ? courseClass.assignedRombelIds.map((r: unknown) => String(r))
-    : [];
-
-  if (
-    studentRombelId === classRombelStr ||
-    assignedRombelStrs.includes(studentRombelId)
-  ) {
-    await CourseClass.findByIdAndUpdate(courseClass._id, {
-      $addToSet: { studentIds: studentId },
-    });
-    return true;
-  }
-
-  return false;
-}
 
 export async function GET(_req: Request, context: RouteContext) {
   const { session, error } = await requireRole([
@@ -82,24 +53,39 @@ export async function GET(_req: Request, context: RouteContext) {
     } else {
       assignment = await Assignment.findOne({
         quizId: quiz._id,
-        isArchived: { $ne: true },
       }).lean();
     }
 
-    if (!quiz || quiz.isPublished === false) {
+    if (!quiz) {
       return NextResponse.json(
         { success: false, message: "Kuis tidak ditemukan atau belum diterbitkan" },
         { status: 404 }
       );
     }
 
-    // 2. Class Membership Check
-    const courseClass: any = await CourseClass.findById(quiz.courseClassId).lean();
+    // 2. Class Membership Check & Archive Status
+    const courseClass: any = await CourseClass.findById(quiz.courseClassId)
+      .populate("subjectId", "name code category")
+      .lean();
+    const isArchivedClass = isCourseClassArchived(courseClass);
+
+    if (quiz.isPublished === false && !isArchivedClass) {
+      return NextResponse.json(
+        { success: false, message: "Kuis tidak ditemukan atau belum diterbitkan" },
+        { status: 404 }
+      );
+    }
+
     const isStudent = session.role === "siswa";
     const isStaff = ["guru", "admin", "kurikulum", "kepsek"].includes(session.role);
 
     if (isStudent) {
-      const enrolled = await verifyStudentQuizClassMembership(session.id, courseClass);
+      const enrolled = isArchivedClass
+        ? Array.isArray(courseClass?.studentIds) &&
+          courseClass.studentIds
+            .map((sid: unknown) => String(sid))
+            .includes(session.id)
+        : await verifyStudentQuizClassMembership(session.id, courseClass);
       if (!enrolled) {
         return NextResponse.json(
           {
@@ -111,7 +97,7 @@ export async function GET(_req: Request, context: RouteContext) {
       }
     }
 
-    // 3. Check student's submission
+    // 3. Check student's submission & enforce server-side expiration / violation limit
     let studentSubmission: any = null;
     if (isStudent) {
       const orConds: Record<string, unknown>[] = [
@@ -121,115 +107,119 @@ export async function GET(_req: Request, context: RouteContext) {
         orConds.push({ assignmentId: assignment._id, studentId: session.id });
       }
       studentSubmission = await Submission.findOne({ $or: orConds })
-        .sort({ submittedAt: -1 })
+        .sort({ createdAt: -1 })
         .lean();
+
+      // If student has an active attempt that expired or hit max violations, auto-finalize on server!
+      if (
+        studentSubmission &&
+        studentSubmission.startedAt &&
+        !isAttemptFinalized(studentSubmission)
+      ) {
+        const now = new Date();
+        const rem = getRemainingSeconds(quiz, studentSubmission, now.getTime());
+        const vCount = Number(studentSubmission.violationCount) || 0;
+
+        if (vCount >= MAX_QUIZ_VIOLATIONS || rem <= 0) {
+          const reason =
+            vCount >= MAX_QUIZ_VIOLATIONS ? "violation_limit" : "time_expired";
+          const finalized = await finalizeQuizAttempt({
+            quiz,
+            assignment,
+            submission: studentSubmission,
+            reason,
+            now,
+          });
+          studentSubmission = finalized.submission;
+        }
+      }
     }
 
-    const isCompleted = Boolean(
-      studentSubmission &&
-        ["graded", "turned_in", "late"].includes(studentSubmission.status)
+    const isCompleted = isAttemptFinalized(studentSubmission);
+    const maxScoreSummary = calculateQuizMaxRawScore(quiz.questions || []);
+    const sanitizedQuestions = sanitizeQuestionsForStudent(quiz);
+
+    const nowMs = Date.now();
+    const durationSeconds = Math.max(1, Number(quiz.durationSeconds) || 60);
+    const remainingSeconds = isCompleted
+      ? 0
+      : getRemainingSeconds(quiz, studentSubmission, nowMs);
+    const isStarted = Boolean(
+      studentSubmission && studentSubmission.startedAt && !isCompleted && remainingSeconds > 0
     );
 
-    const maxScoreSummary = calculateQuizMaxRawScore(quiz.questions || []);
+    const result =
+      isCompleted && studentSubmission
+        ? formatFinalizedQuizResult(studentSubmission, quiz, assignment)
+        : null;
 
-    // Sanitized questions (do not expose correctAnswer to students)
-    const sanitizedQuestions = (quiz.questions || []).map((q: any) => ({
-      id: q.id,
-      type: q.type || "pilihan_ganda",
-      question: q.question,
-      imageUrl: q.imageUrl || undefined,
-      options: q.options || [],
-      points: getQuestionPointsTrue(q),
-      pointsFalse: getQuestionPointsFalse(q),
-    }));
+    const savedAnswers =
+      isStarted && studentSubmission
+        ? draftAnswersToRecord(studentSubmission.draftAnswers)
+        : {};
 
-    // If student has an active taking session
-    let remainingSeconds = quiz.durationSeconds || 60;
-    let isStarted = false;
+    const studentClassName =
+      courseClass?.subjectId?.name || courseClass?.name || "Mata Pelajaran";
 
-    if (studentSubmission && studentSubmission.startedAt && !isCompleted) {
-      isStarted = true;
-      const elapsed = Math.floor(
-        (Date.now() - new Date(studentSubmission.startedAt).getTime()) / 1000
-      );
-      remainingSeconds = Math.max(0, (quiz.durationSeconds || 60) - elapsed);
-    }
-
-    // Calculate real result if completed
-    let result = null;
-    if (isCompleted && studentSubmission) {
-      const resolved = resolveSubmissionScoring(studentSubmission, quiz, assignment);
-      const qAnswers = Array.isArray(studentSubmission.quizAnswers)
-        ? studentSubmission.quizAnswers
-        : [];
-      const correctCount = qAnswers.filter((a: any) => a.isCorrect).length;
-      const pendingEssayCount = qAnswers.filter(
-        (a: any) =>
-          a.questionType === "essay" &&
-          (a.scoreAwarded === null || a.scoreAwarded === undefined || a.isGraded === false)
-      ).length;
-      const totalQuestions = sanitizedQuestions.length;
-      const incorrectCount = Math.max(
-        0,
-        totalQuestions - correctCount - pendingEssayCount
-      );
-
-      result = {
-        rawScore: resolved.rawScore ?? 0,
-        maxRawScore: resolved.maxRawScore,
-        normalizedScore: resolved.normalizedScore,
-        provisionalScore: resolved.provisionalScore,
-        objectiveRawScore: resolved.objectiveRawScore,
-        essayRawScore: resolved.essayRawScore,
-        gradingStatus: resolved.gradingStatus,
-        isPendingManual: resolved.isPendingManual,
-        score: resolved.isPendingManual
-          ? null
-          : (resolved.normalizedScore ?? studentSubmission.score ?? 0),
-        maxScore: 100,
-        correctCount,
-        incorrectCount,
-        pendingEssayCount,
-        totalQuestions,
-        submittedAt: studentSubmission.submittedAt,
-        gradedAt: studentSubmission.gradedAt || null,
-      };
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        _id: quiz._id.toString(),
-        assignmentId: assignment?._id ? String(assignment._id) : null,
-        title: quiz.title,
-        description:
-          quiz.description ||
-          "Kerjakan kuis dengan cermat dan teliti sebelum waktu berakhir.",
-        durationSeconds: quiz.durationSeconds || 60,
-        totalPoints: maxScoreSummary.maxRawScore || quiz.totalPoints || 100,
-        maxRawScore: maxScoreSummary.maxRawScore,
-        objectiveMaxRawScore: maxScoreSummary.objectiveMaxRawScore,
-        essayMaxRawScore: maxScoreSummary.essayMaxRawScore,
-        hasEssayQuestions: maxScoreSummary.hasEssayQuestions,
-        normalizedMaxScore: 100,
-        totalQuestions: sanitizedQuestions.length,
-        courseClass: {
-          _id: courseClass?._id?.toString() || quiz.courseClassId.toString(),
-          name: courseClass?.name || "Mata Pelajaran",
-          bannerColor: courseClass?.bannerColor || "blue",
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          _id: quiz._id.toString(),
+          assignmentId: assignment?._id ? String(assignment._id) : null,
+          title: quiz.title,
+          description:
+            quiz.description ||
+            "Kerjakan kuis dengan cermat dan teliti sebelum waktu berakhir.",
+          durationSeconds,
+          totalPoints: maxScoreSummary.maxRawScore || quiz.totalPoints || 100,
+          maxRawScore: maxScoreSummary.maxRawScore,
+          objectiveMaxRawScore: maxScoreSummary.objectiveMaxRawScore,
+          essayMaxRawScore: maxScoreSummary.essayMaxRawScore,
+          hasEssayQuestions: maxScoreSummary.hasEssayQuestions,
+          normalizedMaxScore: 100,
+          totalQuestions: sanitizedQuestions.length,
+          courseClass: {
+            _id: courseClass?._id?.toString() || quiz.courseClassId.toString(),
+            name: isStudent ? studentClassName : courseClass?.name || "Mata Pelajaran",
+            subjectName: courseClass?.subjectId?.name || courseClass?.name || "Mata Pelajaran",
+            bannerColor: courseClass?.bannerColor || "blue",
+          },
+          isArchivedClass,
+          isReadOnly: isStaff || isArchivedClass,
+          isStaffView: isStaff,
+          currentUserRole: session.role,
+          currentUserId: session.id,
+          comments: quiz.comments || [],
+          isStarted,
+          startedAt: studentSubmission?.startedAt || null,
+          remainingSeconds,
+          serverTime: new Date(nowMs).toISOString(),
+          isCompleted,
+          attemptStatus:
+            studentSubmission?.attemptStatus ||
+            (isCompleted ? "submitted" : isStarted ? "in_progress" : null),
+          terminationReason: studentSubmission?.terminationReason || null,
+          violationCount: Number(studentSubmission?.violationCount) || 0,
+          maxViolations: MAX_QUIZ_VIOLATIONS,
+          violations: Array.isArray(studentSubmission?.violations)
+            ? studentSubmission.violations
+            : [],
+          savedAnswers,
+          lastSavedAt: studentSubmission?.lastSavedAt || null,
+          result,
+          // Only expose questions to staff preview or once the student has actively started
+          questions: isStaff || isStarted ? sanitizedQuestions : [],
         },
-        isStaffView: isStaff,
-        currentUserRole: session.role,
-        currentUserId: session.id,
-        comments: quiz.comments || [],
-        isStarted,
-        startedAt: studentSubmission?.startedAt || null,
-        remainingSeconds,
-        isCompleted,
-        result,
-        questions: sanitizedQuestions,
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          Pragma: "no-cache",
+          Expires: "0",
+        },
+      }
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Gagal memuat kuis";
     return NextResponse.json({ success: false, message }, { status: 500 });

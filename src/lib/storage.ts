@@ -1,6 +1,6 @@
 import path from "node:path";
 import crypto from "node:crypto";
-import { writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir, unlink } from "node:fs/promises";
 
 export interface UploadFileOptions {
   buffer: Buffer;
@@ -211,4 +211,116 @@ async function uploadToSupabase(params: {
     type: mimeType,
     provider: "supabase",
   };
+}
+
+/**
+ * Best-effort deletion of a stored file across Cloudinary, Supabase Storage, or local dev disk.
+ * Never throws on missing files or misconfigured credentials; returns true if deleted.
+ */
+export async function deleteStoredFile(url: string): Promise<boolean> {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+
+  // 1. Local development upload (/uploads/<folder>/<file>)
+  if (trimmed.startsWith("/uploads/")) {
+    const isVercel = Boolean(process.env.VERCEL || process.env.NOW_REGION);
+    if (isVercel || trimmed.includes("..") || trimmed.includes("\\")) {
+      return false;
+    }
+    try {
+      const relative = trimmed.replace(/^\/+/, "");
+      const absolutePath = path.join(process.cwd(), "public", relative);
+      const uploadsRoot = path.join(process.cwd(), "public", "uploads");
+      if (!absolutePath.startsWith(uploadsRoot)) return false;
+      await unlink(absolutePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // 2. Cloudinary asset
+  if (trimmed.includes("res.cloudinary.com/")) {
+    const cloudinaryCloudName =
+      process.env.CLOUDINARY_CLOUD_NAME ||
+      (process.env.CLOUDINARY_URL
+        ? process.env.CLOUDINARY_URL.split("@")[1]?.replace(/^\/+/, "")
+        : undefined);
+    let cloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
+    let cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET;
+
+    if (process.env.CLOUDINARY_URL && (!cloudinaryApiKey || !cloudinaryApiSecret)) {
+      try {
+        const parsed = new URL(process.env.CLOUDINARY_URL);
+        cloudinaryApiKey = parsed.username;
+        cloudinaryApiSecret = parsed.password;
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!cloudinaryCloudName || !cloudinaryApiKey || !cloudinaryApiSecret) {
+      return false;
+    }
+
+    try {
+      // Extract public_id from https://res.cloudinary.com/<cloud>/image/upload/v12345/learnix/quiz-images/abc.png
+      const parsed = new URL(trimmed);
+      const uploadIdx = parsed.pathname.indexOf("/upload/");
+      if (uploadIdx === -1) return false;
+      let afterUpload = parsed.pathname.slice(uploadIdx + "/upload/".length);
+      afterUpload = afterUpload.replace(/^v\d+\//, "");
+      const publicId = afterUpload.replace(/\.[^/.]+$/, "");
+      if (!publicId) return false;
+
+      const timestamp = Math.floor(Date.now() / 1000);
+      const paramsToSign = `public_id=${publicId}&timestamp=${timestamp}${cloudinaryApiSecret}`;
+      const signature = crypto.createHash("sha1").update(paramsToSign).digest("hex");
+
+      const formData = new FormData();
+      formData.append("public_id", publicId);
+      formData.append("api_key", cloudinaryApiKey);
+      formData.append("timestamp", String(timestamp));
+      formData.append("signature", signature);
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/image/destroy`,
+        { method: "POST", body: formData }
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // 3. Supabase Storage public URL
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseBucket = process.env.SUPABASE_STORAGE_BUCKET || "uploads";
+
+  if (supabaseUrl && supabaseKey) {
+    const normalizedBase = supabaseUrl.replace(/\/+$/, "");
+    const prefix = `${normalizedBase}/storage/v1/object/public/${supabaseBucket}/`;
+    if (trimmed.startsWith(prefix)) {
+      try {
+        const objectPath = trimmed.slice(prefix.length);
+        const deleteEndpoint = `${normalizedBase}/storage/v1/object/${supabaseBucket}/${objectPath}`;
+        const res = await fetch(deleteEndpoint, {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${supabaseKey}`,
+            apikey: supabaseKey,
+          },
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  return false;
 }

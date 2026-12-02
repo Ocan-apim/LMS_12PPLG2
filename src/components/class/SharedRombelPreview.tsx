@@ -14,7 +14,6 @@ import {
   ArrowRight,
   UserCheck,
   CheckCircle2,
-  AlertTriangle,
   Trash2,
 } from "lucide-react";
 import { SharedClassDetail } from "@/components/class/SharedClassDetail";
@@ -203,6 +202,37 @@ export function SharedRombelPreview({
     router.push(`?${params.toString()}`);
   };
 
+  const handleConfirmArchiveMapel = async () => {
+    if (!deleteTargetMapel || deletingMapel) return;
+    setDeletingMapel(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/guru/classes/${deleteTargetMapel._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "archive" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || "Gagal mengarsipkan Kelas Mapel");
+      }
+
+      const archivedName = deleteTargetMapel.name;
+      setDeleteTargetMapel(null);
+      setSuccessBanner(
+        json.message ||
+          `Kelas Mapel "${archivedName}" berhasil dipindahkan ke Kelas Arsip beserta seluruh riwayat akademiknya.`
+      );
+      await fetchRombelPreview();
+    } catch (err: unknown) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Gagal mengarsipkan Kelas Mapel"
+      );
+    } finally {
+      setDeletingMapel(false);
+    }
+  };
+
   const handleConfirmDeleteMapel = async () => {
     if (!deleteTargetMapel || deletingMapel) return;
     setDeletingMapel(true);
@@ -219,7 +249,8 @@ export function SharedRombelPreview({
       const deletedName = deleteTargetMapel.name;
       setDeleteTargetMapel(null);
       setSuccessBanner(
-        `Kelas Mapel "${deletedName}" beserta seluruh konten dan aktivitas kelas terkait berhasil dihapus.`
+        json.message ||
+          `Kelas Mapel "${deletedName}" berhasil diproses.`
       );
       await fetchRombelPreview();
     } catch (err: unknown) {
@@ -403,52 +434,6 @@ export function SharedRombelPreview({
         </div>
       </div>
 
-      {/* Rombel-Level Enrollment Status Summary (Preserved at Rombel Level per Task 5) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-            <Users className="size-4 text-[#0066FF]" />
-            <span>Status Enrollment Siswa Rombel {data.name}</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {studentCount} siswa aktif terdaftar di Rombel {data.name} pada{" "}
-            {courseClassCount} Kelas Mapel.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
-            Siswa Aktif Rombel: {studentCount}
-          </span>
-          {courseClassesList.length > 0 && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold ${
-                courseClassesList.every(
-                  (c) =>
-                    (c.enrollmentMonitoring?.missingCount ?? c.missingCount ?? 0) === 0
-                )
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {courseClassesList.every(
-                (c) =>
-                  (c.enrollmentMonitoring?.missingCount ?? c.missingCount ?? 0) === 0
-              ) ? (
-                <>
-                  <CheckCircle2 className="size-3.5 text-emerald-600" />
-                  <span>100% Terdaftar di Seluruh Mapel</span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle className="size-3.5 text-amber-600" />
-                  <span>Periksa Kelengkapan di Detail Mapel</span>
-                </>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
-
       {/* Tab Navigation: Kelas Mapel vs Daftar Siswa */}
       <div className="flex items-center justify-between border-b border-slate-200 pb-3">
         <div className="flex items-center gap-2">
@@ -534,9 +519,16 @@ export function SharedRombelPreview({
                             </button>
                           )}
                         </div>
-                        <h3 className="font-[family-name:var(--font-display)] text-lg font-extrabold tracking-tight line-clamp-1">
-                          {cc.name}
-                        </h3>
+                        <div>
+                          {cc.subject?.name && (
+                            <p className="text-[11px] font-bold text-purple-200 truncate">
+                              {cc.subject.name}
+                            </p>
+                          )}
+                          <h3 className="font-[family-name:var(--font-display)] text-lg font-extrabold tracking-tight line-clamp-1">
+                            {cc.name}
+                          </h3>
+                        </div>
                       </div>
 
                       {/* Body matching Siswa SubjectCourseCard */}
@@ -674,7 +666,7 @@ export function SharedRombelPreview({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 disabled={deletingMapel}
@@ -689,13 +681,21 @@ export function SharedRombelPreview({
               <button
                 type="button"
                 disabled={deletingMapel}
+                onClick={handleConfirmArchiveMapel}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition disabled:opacity-50 cursor-pointer"
+              >
+                <span>Arsipkan Kelas</span>
+              </button>
+              <button
+                type="button"
+                disabled={deletingMapel}
                 onClick={handleConfirmDeleteMapel}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 transition disabled:opacity-50 cursor-pointer"
               >
                 {deletingMapel ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
-                    <span>Menghapus...</span>
+                    <span>Memproses...</span>
                   </>
                 ) : (
                   <>

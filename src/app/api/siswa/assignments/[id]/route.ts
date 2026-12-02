@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, CourseClass, Submission } from "@/models";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -23,10 +24,17 @@ export async function GET(_req: Request, context: RouteContext) {
     const assignment: any = await Assignment.findById(id)
       .populate("teacherId", "name email degree title")
       .populate("subjectId", "name code category")
-      .populate("courseClassId", "name code bannerColor studentIds")
+      .populate({
+        path: "courseClassId",
+        select: "name code bannerColor studentIds subjectId isActive isArchived archivedAt",
+        populate: { path: "subjectId", select: "name code category" },
+      })
       .lean();
 
-    if (!assignment || assignment.isArchived) {
+    const courseClass = assignment?.courseClassId as any;
+    const isArchivedClass = isCourseClassArchived(courseClass);
+
+    if (!assignment || (assignment.isArchived && !isArchivedClass)) {
       return NextResponse.json(
         { success: false, message: "Tugas tidak ditemukan atau telah diarsipkan" },
         { status: 404 }
@@ -34,7 +42,6 @@ export async function GET(_req: Request, context: RouteContext) {
     }
 
     // 2. Security Check: Enforce class membership only for students
-    const courseClass = assignment.courseClassId as any;
     if (isStudent) {
       if (
         !courseClass ||
@@ -109,14 +116,16 @@ export async function GET(_req: Request, context: RouteContext) {
         },
         courseClass: {
           _id: courseClass._id,
-          name: courseClass.name,
+          name: isStudent
+            ? assignment.subjectId?.name || courseClass.subjectId?.name || courseClass.name
+            : courseClass.name,
           code: courseClass.code,
           bannerColor: courseClass.bannerColor || "blue",
         },
         subject: {
-          _id: assignment.subjectId?._id,
-          name: assignment.subjectId?.name || courseClass.name,
-          category: assignment.subjectId?.category || "Umum",
+          _id: assignment.subjectId?._id || courseClass.subjectId?._id,
+          name: assignment.subjectId?.name || courseClass.subjectId?.name || courseClass.name,
+          category: assignment.subjectId?.category || courseClass.subjectId?.category || "Umum",
         },
         attachments: assignment.attachments || [],
         submissionStatus,
@@ -134,6 +143,8 @@ export async function GET(_req: Request, context: RouteContext) {
             }
           : null,
         comments,
+        isArchivedClass,
+        isReadOnly: isStaff || isArchivedClass,
         isStaffView: isStaff,
         currentUserRole: session.role,
         currentUserId: session.id,

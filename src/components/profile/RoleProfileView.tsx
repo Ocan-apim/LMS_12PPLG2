@@ -246,7 +246,7 @@ export function RoleProfileView({ role }: { role?: Role }) {
     setAccountMessage(null);
 
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail) {
+    if (!trimmedEmail && data.user.role !== "siswa") {
       setAccountMessage({ type: "error", text: "Email tidak boleh kosong" });
       return;
     }

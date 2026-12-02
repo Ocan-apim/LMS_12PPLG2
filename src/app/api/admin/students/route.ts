@@ -3,6 +3,9 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { User, ClassModel, CourseClass } from "@/models";
+import { ensureUserEmailIndex } from "@/models/User";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET(req: Request) {
   const { error } = await requireRole("admin");
@@ -73,6 +76,7 @@ export async function POST(req: Request) {
 
   try {
     await connectDB();
+    await ensureUserEmailIndex();
     const body = await req.json();
 
     const {
@@ -116,13 +120,31 @@ export async function POST(req: Request) {
       );
     }
 
-    const studentEmail = email?.trim().toLowerCase() || `${cleanNis}@siswa.smk.sch.id`;
-    const existingEmail = await User.findOne({ email: studentEmail });
-    if (existingEmail) {
-      return NextResponse.json(
-        { success: false, message: `Email ${studentEmail} sudah digunakan` },
-        { status: 400 }
-      );
+    let normalizedEmail: string | undefined;
+    if (email !== undefined && email !== null) {
+      if (typeof email !== "string") {
+        return NextResponse.json(
+          { success: false, message: "Format email tidak valid" },
+          { status: 400 }
+        );
+      }
+      const trimmedEmail = email.trim().toLowerCase();
+      if (trimmedEmail.length > 0) {
+        if (!EMAIL_REGEX.test(trimmedEmail)) {
+          return NextResponse.json(
+            { success: false, message: "Format email tidak valid" },
+            { status: 400 }
+          );
+        }
+        const existingEmail = await User.findOne({ email: trimmedEmail });
+        if (existingEmail) {
+          return NextResponse.json(
+            { success: false, message: `Email ${trimmedEmail} sudah digunakan` },
+            { status: 400 }
+          );
+        }
+        normalizedEmail = trimmedEmail;
+      }
     }
 
     const hashedPassword = await bcrypt.hash(password || "password123", 10);
@@ -143,8 +165,8 @@ export async function POST(req: Request) {
     }
 
     const student = await User.create({
-      name,
-      email: studentEmail,
+      name: String(name).trim(),
+      ...(normalizedEmail ? { email: normalizedEmail } : {}),
       password: hashedPassword,
       role: "siswa",
       nis: cleanNis,
@@ -182,6 +204,17 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, data: populated }, { status: 201 });
   } catch (err: unknown) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Email atau NIS/NISN sudah digunakan" },
+        { status: 400 }
+      );
+    }
     const message = err instanceof Error ? err.message : "Gagal menambahkan siswa";
     return NextResponse.json({ success: false, message }, { status: 500 });
   }

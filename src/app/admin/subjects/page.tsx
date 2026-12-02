@@ -150,7 +150,14 @@ export default function AdminSubjectsPage() {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          name: formData.name,
+          code: formData.code,
+          category: formData.category,
+          departmentId: formData.departmentId,
+          grade: formData.grade,
+          description: formData.description,
+        }),
       });
 
       const json = await res.json();

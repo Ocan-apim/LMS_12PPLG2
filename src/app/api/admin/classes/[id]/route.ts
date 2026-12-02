@@ -56,6 +56,7 @@ export async function GET(_req: Request, context: RouteContext) {
     const courseClasses = await CourseClass.find({
       $or: [{ classRombelId: id }, { assignedRombelIds: id }],
       isActive: true,
+      isArchived: { $ne: true },
     })
       .populate("teacherId", "name email nip degree")
       .populate("subjectId", "name code category")

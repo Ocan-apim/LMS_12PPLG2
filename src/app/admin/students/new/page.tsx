@@ -40,6 +40,7 @@ export default function TambahSiswaBaruPage() {
   const [name, setName] = useState("");
   const [nis, setNis] = useState("");
   const [nisn, setNisn] = useState("");
+  const [email, setEmail] = useState("");
   const [gender, setGender] = useState<"Laki-laki" | "Perempuan">("Laki-laki");
   const [birthPlace, setBirthPlace] = useState("");
   const [birthDate, setBirthDate] = useState("");
@@ -100,6 +101,7 @@ export default function TambahSiswaBaruPage() {
           name: name.trim(),
           nis: cleanNis || cleanNisn,
           nisn: cleanNisn || cleanNis,
+          email: email.trim() || undefined,
           gender,
           birthPlace: birthPlace.trim(),
           birthDate: birthDate || undefined,
@@ -224,6 +226,19 @@ export default function TambahSiswaBaruPage() {
                     <option value="Perempuan">Perempuan</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Email Akun (Opsional)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Contoh: siswa@learnix.sch.id (boleh dikosongkan)"
+                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-hidden"
+                />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

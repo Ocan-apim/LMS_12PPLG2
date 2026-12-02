@@ -9,6 +9,9 @@ import {
   ArrowRight,
   Trash2,
   AlertCircle,
+  Archive,
+  BookOpen,
+  Lock,
 } from "lucide-react";
 import { Spinner } from "@/components/ui";
 
@@ -19,6 +22,12 @@ interface CourseClassItem {
   password?: string;
   enrollmentMethod?: "rombel" | "invitation";
   bannerColor?: string;
+  subjectId?: {
+    _id: string;
+    name: string;
+    code: string;
+    category?: string;
+  };
   classRombelId?: {
     _id: string;
     name: string;
@@ -26,6 +35,9 @@ interface CourseClassItem {
   };
   studentCount: number;
   assignmentCount: number;
+  quizCount?: number;
+  isArchived?: boolean;
+  archivedAt?: string | null;
 }
 
 interface RecentSubItem {
@@ -38,6 +50,8 @@ interface RecentSubItem {
 
 export default function GuruClassesPage() {
   const [classes, setClasses] = useState<CourseClassItem[]>([]);
+  const [archivedClasses, setArchivedClasses] = useState<CourseClassItem[]>([]);
+  const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
   const [recentSubmissions, setRecentSubmissions] = useState<RecentSubItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,17 +60,25 @@ export default function GuruClassesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [classRes, subRes] = await Promise.all([
+      const [classRes, archRes, subRes] = await Promise.all([
         fetch("/api/guru/classes"),
+        fetch("/api/guru/classes?status=archived"),
         fetch("/api/guru/submissions"),
       ]);
-      const classJson = await classRes.json();
-      const subJson = await subRes.json();
+      const [classJson, archJson, subJson] = await Promise.all([
+        classRes.json(),
+        archRes.json(),
+        subRes.json(),
+      ]);
 
       if (classJson.success) {
         setClasses(classJson.data);
       } else {
         setError(classJson.message || "Gagal memuat kelas");
+      }
+
+      if (archJson.success && Array.isArray(archJson.data)) {
+        setArchivedClasses(archJson.data);
       }
 
       if (subJson.success) {
@@ -73,18 +95,26 @@ export default function GuruClassesPage() {
     let active = true;
     (async () => {
       try {
-        const [classRes, subRes] = await Promise.all([
+        const [classRes, archRes, subRes] = await Promise.all([
           fetch("/api/guru/classes"),
+          fetch("/api/guru/classes?status=archived"),
           fetch("/api/guru/submissions"),
         ]);
-        const classJson = await classRes.json();
-        const subJson = await subRes.json();
+        const [classJson, archJson, subJson] = await Promise.all([
+          classRes.json(),
+          archRes.json(),
+          subRes.json(),
+        ]);
         if (!active) return;
 
         if (classJson.success) {
           setClasses(classJson.data);
         } else {
           setError(classJson.message || "Gagal memuat kelas");
+        }
+
+        if (archJson.success && Array.isArray(archJson.data)) {
+          setArchivedClasses(archJson.data);
         }
 
         if (subJson.success) {
@@ -101,11 +131,14 @@ export default function GuruClassesPage() {
     };
   }, []);
 
-  const [sortBy, setSortBy] = useState<"name-asc" | "name-desc" | "students" | "assignments">("name-asc");
+  const [sortBy, setSortBy] = useState<
+    "name-asc" | "name-desc" | "students" | "assignments"
+  >("name-asc");
   const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [cardMenuOpenId, setCardMenuOpenId] = useState<string | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
-  const [deleteTargetClass, setDeleteTargetClass] = useState<CourseClassItem | null>(null);
+  const [deleteTargetClass, setDeleteTargetClass] =
+    useState<CourseClassItem | null>(null);
   const [deletingClass, setDeletingClass] = useState(false);
 
   async function handleDeleteClassConfirm() {
@@ -120,7 +153,7 @@ export default function GuruClassesPage() {
         alert(data.message || "Gagal menghapus kelas");
         return;
       }
-      setClasses((prev) => prev.filter((c) => c._id !== deleteTargetClass._id));
+      await loadData();
       setDeleteTargetClass(null);
     } catch {
       alert("Terjadi kesalahan jaringan saat menghapus kelas");
@@ -129,12 +162,16 @@ export default function GuruClassesPage() {
     }
   }
 
+  const displayedList = activeTab === "active" ? classes : archivedClasses;
+
   // Sorting
-  const sortedClasses = [...classes].sort((a, b) => {
+  const sortedClasses = [...displayedList].sort((a, b) => {
     if (sortBy === "name-asc") return a.name.localeCompare(b.name);
     if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-    if (sortBy === "students") return (b.studentCount || 0) - (a.studentCount || 0);
-    if (sortBy === "assignments") return (b.assignmentCount || 0) - (a.assignmentCount || 0);
+    if (sortBy === "students")
+      return (b.studentCount || 0) - (a.studentCount || 0);
+    if (sortBy === "assignments")
+      return (b.assignmentCount || 0) - (a.assignmentCount || 0);
     return 0;
   });
 
@@ -155,7 +192,9 @@ export default function GuruClassesPage() {
   if (error) {
     return (
       <div className="mx-auto max-w-xl p-8 text-center bg-white rounded-2xl border border-rose-200 shadow-xs my-12">
-        <h3 className="text-base font-bold text-slate-900">Gagal Memuat Kelas</h3>
+        <h3 className="text-base font-bold text-slate-900">
+          Gagal Memuat Kelas
+        </h3>
         <p className="text-xs text-rose-600 mt-1">{error}</p>
         <button
           onClick={loadData}
@@ -174,7 +213,7 @@ export default function GuruClassesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Kelas Aktif</h1>
           <p className="text-xs text-slate-500">
-            Kelola jadwal Learnix dan daftar siswa Anda.
+            Kelola jadwal Learnix, kelas aktif, dan riwayat kelas arsip Anda.
           </p>
         </div>
 
@@ -264,132 +303,227 @@ export default function GuruClassesPage() {
         </div>
       </div>
 
+      {/* View Switcher Tabs: Kelas Aktif vs Kelas Arsip (PART 4 — Guru Historical Access) */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("active")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+            activeTab === "active"
+              ? "bg-[#0066FF] text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <BookOpen className="size-3.5" />
+          <span>Kelas Aktif ({classes.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("archived")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+            activeTab === "archived"
+              ? "bg-slate-800 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Archive className="size-3.5" />
+          <span>Kelas Arsip ({archivedClasses.length})</span>
+        </button>
+      </div>
+
       {/* Class Cards Grid matching Figma Page 2 Top (3-column responsive) */}
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {sortedClasses.length === 0 ? (
           <div className="col-span-full py-16 text-center text-slate-500 bg-white rounded-2xl border border-dashed border-slate-200 p-8 shadow-xs">
-            <h4 className="text-base font-semibold text-slate-800">Belum ada kelas.</h4>
+            <h4 className="text-base font-semibold text-slate-800">
+              {activeTab === "active"
+                ? "Belum ada kelas aktif."
+                : "Belum ada kelas yang diarsipkan."}
+            </h4>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-              Anda belum membuat kelas pembelajaran. Buat kelas baru untuk memulai pembelajaran.
+              {activeTab === "active"
+                ? "Anda belum membuat kelas pembelajaran aktif. Buat kelas baru untuk memulai pembelajaran."
+                : "Kelas Mapel yang telah diarsipkan beserta riwayat akademiknya akan muncul di sini dalam mode baca-saja."}
             </p>
-            <Link
-              href="/guru/classes/new"
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition"
-            >
-              <Plus className="size-3.5" /> Buat Kelas Baru
-            </Link>
+            {activeTab === "active" && (
+              <Link
+                href="/guru/classes/new"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition"
+              >
+                <Plus className="size-3.5" /> Buat Kelas Baru
+              </Link>
+            )}
           </div>
         ) : (
-          sortedClasses.map((item) => (
-            <div
-              key={item._id}
-              className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:border-blue-400 hover:shadow-md"
-            >
-              {/* Top Blue Header Banner with enrollment badge & 3-dots menu */}
-              <div className="relative h-28 bg-[#0066FF] p-3">
-                <div className="flex items-start justify-between flex-wrap gap-1.5 pr-6">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
-                    Rombel: {item.classRombelId?.name || "Belum Ditetapkan"}
-                  </span>
-                  {item.code && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
-                      Kode: {item.code}
+          sortedClasses.map((item) => {
+            const isArchivedItem = activeTab === "archived" || item.isArchived;
+
+            return (
+              <div
+                key={item._id}
+                className={`group relative overflow-hidden rounded-2xl border bg-white shadow-xs transition hover:shadow-md ${
+                  isArchivedItem
+                    ? "border-slate-300 hover:border-slate-400"
+                    : "border-slate-200 hover:border-blue-400"
+                }`}
+              >
+                {/* Top Header Banner with enrollment badge & 3-dots menu */}
+                <div
+                  className={`relative h-28 p-3 ${
+                    isArchivedItem
+                      ? "bg-gradient-to-r from-slate-700 to-slate-800"
+                      : "bg-[#0066FF]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between flex-wrap gap-1.5 pr-6">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
+                      Rombel: {item.classRombelId?.name || item.name}
                     </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCardMenuOpenId((prev) => (prev === item._id ? null : item._id))
-                    }
-                    className="absolute right-0 -top-6 text-white/80 hover:text-white p-1 rounded-md hover:bg-white/10 transition"
-                  >
-                    <MoreVertical className="size-4" />
-                  </button>
-
-                  {cardMenuOpenId === item._id && (
-                    <div className="absolute right-0 top-0 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-50 text-xs text-slate-800 animate-in fade-in">
-                      <Link
-                        href={`/guru/classes/${item._id}`}
-                        className="block px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
-                      >
-                        Buka Kelas
-                      </Link>
-                      <Link
-                        href={`/guru/assignments/new?classId=${item._id}`}
-                        className="block px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
-                      >
-                        Buat Tugas
-                      </Link>
-                      {item.code && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyClassCode(item._id, item.code)}
-                          className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
-                        >
-                          {copiedCodeId === item._id ? "Kode Tersalin!" : "Salin Kode Kelas"}
-                        </button>
-                      )}
-                      <div className="border-t border-slate-100 my-1"></div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCardMenuOpenId(null);
-                          setDeleteTargetClass(item);
-                        }}
-                        className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-red-50 font-medium text-red-600 flex items-center gap-1.5"
-                      >
-                        <Trash2 className="size-3.5" />
-                        Hapus Kelas
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Bottom Card Content */}
-              <div className="p-5 space-y-4">
-                <div>
-                  <Link
-                    href={`/guru/classes/${item._id}`}
-                    className="text-base font-bold text-slate-900 hover:text-blue-600 transition"
-                  >
-                    {item.name}
-                  </Link>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Rombel (Permanen): <strong>{item.classRombelId?.name || "Belum Ditetapkan"}</strong> &bull; {item.studentCount || 0} Siswa Terdaftar
-                  </p>
-                </div>
-
-                {/* Bottom row: Avatar stack on left, "Lihat Daftar Siswa ->" on right */}
-                <div className="flex items-center justify-between pt-2">
-                  <div className="flex items-center -space-x-2">
-                    <div className="size-7 rounded-full border-2 border-white bg-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-900">
-                      S1
-                    </div>
-                    <div className="size-7 rounded-full border-2 border-white bg-purple-400 flex items-center justify-center text-[10px] font-bold text-white">
-                      S2
-                    </div>
-                    <div className="size-7 rounded-full border-2 border-white bg-blue-400 flex items-center justify-center text-[10px] font-bold text-white">
-                      S3
-                    </div>
-                    <div className="flex size-7 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-[9px] font-bold text-slate-600">
-                      +{item.studentCount || 0}
-                    </div>
+                    {item.subjectId?.name && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
+                        {item.subjectId.name}
+                      </span>
+                    )}
+                    {isArchivedItem ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400/25 px-2.5 py-1 text-[10px] font-bold text-amber-100 backdrop-blur-xs">
+                        <Lock className="size-3" />
+                        Arsip (Baca-Saja)
+                      </span>
+                    ) : (
+                      item.code && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
+                          Kode: {item.code}
+                        </span>
+                      )
+                    )}
                   </div>
 
-                  <Link
-                    href={`/guru/classes/${item._id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition"
-                  >
-                    <span>Lihat Daftar Siswa</span>
-                    <ArrowRight className="size-3.5" />
-                  </Link>
+                  {!isArchivedItem && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCardMenuOpenId((prev) =>
+                            prev === item._id ? null : item._id
+                          )
+                        }
+                        className="absolute right-0 -top-6 text-white/80 hover:text-white p-1 rounded-md hover:bg-white/10 transition"
+                      >
+                        <MoreVertical className="size-4" />
+                      </button>
+
+                      {cardMenuOpenId === item._id && (
+                        <div className="absolute right-0 top-0 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-50 text-xs text-slate-800 animate-in fade-in">
+                          <Link
+                            href={`/guru/classes/${item._id}`}
+                            className="block px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
+                          >
+                            Buka Kelas
+                          </Link>
+                          <Link
+                            href={`/guru/assignments/new?classId=${item._id}`}
+                            className="block px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
+                          >
+                            Buat Tugas
+                          </Link>
+                          {item.code && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyClassCode(item._id, item.code)
+                              }
+                              className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
+                            >
+                              {copiedCodeId === item._id
+                                ? "Kode Tersalin!"
+                                : "Salin Kode Kelas"}
+                            </button>
+                          )}
+                          <div className="border-t border-slate-100 my-1"></div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCardMenuOpenId(null);
+                              setDeleteTargetClass(item);
+                            }}
+                            className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-red-50 font-medium text-red-600 flex items-center gap-1.5"
+                          >
+                            <Trash2 className="size-3.5" />
+                            Arsipkan / Hapus
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Card Content */}
+                <div className="p-5 space-y-4">
+                  <div>
+                    <Link
+                      href={`/guru/classes/${item._id}`}
+                      className="text-base font-bold text-slate-900 hover:text-blue-600 transition"
+                    >
+                      {item.name}
+                    </Link>
+                    {item.subjectId?.name && (
+                      <p className="text-xs font-semibold text-blue-600 mt-0.5">
+                        Mata Pelajaran: {item.subjectId.name} ({item.subjectId.code})
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Rombel (Permanen):{" "}
+                      <strong>
+                        {item.classRombelId?.name || "Belum Ditetapkan"}
+                      </strong>{" "}
+                      &bull; {item.studentCount || 0} Siswa Terdaftar
+                    </p>
+                    {isArchivedItem && item.archivedAt && (
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Diarsipkan:{" "}
+                        {new Date(item.archivedAt).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Bottom row: Avatar stack on left, "Lihat Daftar Siswa ->" on right */}
+                  <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center -space-x-2">
+                      <div className="size-7 rounded-full border-2 border-white bg-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-900">
+                        S1
+                      </div>
+                      <div className="size-7 rounded-full border-2 border-white bg-purple-400 flex items-center justify-center text-[10px] font-bold text-white">
+                        S2
+                      </div>
+                      <div className="size-7 rounded-full border-2 border-white bg-blue-400 flex items-center justify-center text-[10px] font-bold text-white">
+                        S3
+                      </div>
+                      <div className="flex size-7 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-[9px] font-bold text-slate-600">
+                        +{item.studentCount || 0}
+                      </div>
+                    </div>
+
+                    <Link
+                      href={`/guru/classes/${item._id}`}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition"
+                    >
+                      <span>
+                        {isArchivedItem
+                          ? "Lihat Riwayat Kelas"
+                          : "Lihat Daftar Siswa"}
+                      </span>
+                      <ArrowRight className="size-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -443,7 +577,7 @@ export default function GuruClassesPage() {
         </div>
       </div>
 
-      {/* Delete Class Confirmation Modal */}
+      {/* Delete / Archive Class Confirmation Modal */}
       {deleteTargetClass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="relative w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
@@ -452,7 +586,9 @@ export default function GuruClassesPage() {
                 <AlertCircle className="size-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">Yakin ingin menghapus kelas?</h3>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Yakin ingin mengarsipkan / menghapus kelas?
+                </h3>
                 <p className="text-xs text-slate-500 line-clamp-1">
                   {deleteTargetClass.name}
                 </p>
@@ -460,7 +596,9 @@ export default function GuruClassesPage() {
             </div>
 
             <p className="text-xs text-slate-500 leading-relaxed">
-              Kelas akan dinonaktifkan dari daftar kelas aktif, namun seluruh riwayat nilai, pengumpulan tugas, hasil kuis, dan diskusi tetap tersimpan secara aman.
+              Apabila kelas ini telah memiliki riwayat nilai atau pengumpulan
+              tugas siswa, kelas akan dipindahkan ke <strong>Kelas Arsip</strong>{" "}
+              agar seluruh riwayat akademik tetap terlindungi.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -478,7 +616,7 @@ export default function GuruClassesPage() {
                 onClick={handleDeleteClassConfirm}
                 className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
               >
-                {deletingClass ? "Menghapus..." : "Hapus Kelas"}
+                {deletingClass ? "Memproses..." : "Lanjutkan"}
               </button>
             </div>
           </div>

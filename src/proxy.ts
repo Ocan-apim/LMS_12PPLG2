@@ -114,6 +114,15 @@ export async function proxy(request: NextRequest) {
     siswa: "/siswa",
   };
 
+  // Transferred responsibility: Admin can no longer access Tahun Ajaran management route
+  if (
+    session.role === "admin" &&
+    (pathname === "/admin/academic-years" ||
+      pathname.startsWith("/admin/academic-years/"))
+  ) {
+    return NextResponse.redirect(new URL("/admin", request.url));
+  }
+
   for (const [role, prefix] of Object.entries(rolePrefixes)) {
     if (pathname.startsWith(prefix) && session.role !== role) {
       if (isRole(session.role)) {

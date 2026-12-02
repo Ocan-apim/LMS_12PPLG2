@@ -49,7 +49,15 @@ export async function POST(req: Request) {
     }
 
     // Sanitize entity folder name
-    const validFolders = ["assignments", "classes", "submissions", "materials", "avatars", "general"];
+    const validFolders = [
+      "assignments",
+      "classes",
+      "submissions",
+      "materials",
+      "avatars",
+      "quiz-images",
+      "general",
+    ];
     const targetFolder = validFolders.includes(entityType) ? entityType : "general";
 
     const buffer = Buffer.from(await file.arrayBuffer());

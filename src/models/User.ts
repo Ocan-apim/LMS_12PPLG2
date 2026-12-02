@@ -3,7 +3,7 @@ import type { Role } from "@/types";
 
 export interface IUser {
   name: string;
-  email: string;
+  email?: string;
   password: string;
   role: Role;
   // Siswa specific
@@ -45,11 +45,32 @@ const UserSchema = new Schema<IUser>(
     name: { type: String, required: true, trim: true },
     email: {
       type: String,
-      required: true,
-      unique: true,
-      sparse: true,
+      required: function (this: unknown) {
+        const ctx = this as {
+          role?: string;
+          getQuery?: () => Record<string, unknown>;
+          getUpdate?: () => Record<string, unknown>;
+        };
+        const role =
+          typeof ctx?.getQuery === "function"
+            ? ((ctx.getUpdate?.()?.$set as Record<string, unknown> | undefined)
+                ?.role ??
+              ctx.getUpdate?.()?.role ??
+              ctx.getQuery?.()?.role)
+            : ctx?.role;
+        return role !== "siswa";
+      },
       lowercase: true,
       trim: true,
+      validate: {
+        validator: function (v: string | null | undefined) {
+          if (v === undefined || v === null || v === "") {
+            return true;
+          }
+          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+        },
+        message: "Format email tidak valid",
+      },
     },
     password: { type: String, required: true },
     role: {
@@ -95,6 +116,16 @@ const UserSchema = new Schema<IUser>(
 );
 
 UserSchema.index(
+  { email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      email: { $type: "string", $gt: "" },
+    },
+  }
+);
+
+UserSchema.index(
   { role: 1, loginUsername: 1 },
   {
     unique: true,
@@ -105,3 +136,56 @@ UserSchema.index(
 );
 
 export const User = models.User || model<IUser>("User", UserSchema);
+
+let emailIndexReadyPromise: Promise<void> | null = null;
+
+/**
+ * Safely ensures the `email_1` index on `users` uses a partial unique filter
+ * (`email: { $type: "string", $gt: "" }`) so multiple Siswa accounts without an
+ * email never trigger E11000 duplicate-key errors while preserving uniqueness
+ * for all populated emails across every role. Does not modify any documents.
+ */
+export async function ensureUserEmailIndex(): Promise<void> {
+  if (!emailIndexReadyPromise) {
+    emailIndexReadyPromise = (async () => {
+      try {
+        const collection = User.collection;
+        const indexes = await collection.indexes();
+        const emailIdx = indexes.find(
+          (idx) =>
+            idx.name === "email_1" ||
+            (idx.key &&
+              Object.keys(idx.key).length === 1 &&
+              idx.key.email === 1)
+        );
+
+        const hasPartialFilter = Boolean(
+          emailIdx?.partialFilterExpression &&
+            (emailIdx.partialFilterExpression as Record<string, unknown>).email
+        );
+
+        if (emailIdx && !hasPartialFilter) {
+          await collection.dropIndex(emailIdx.name || "email_1");
+        }
+
+        if (!emailIdx || !hasPartialFilter) {
+          await collection.createIndex(
+            { email: 1 },
+            {
+              name: "email_1",
+              unique: true,
+              partialFilterExpression: {
+                email: { $type: "string", $gt: "" },
+              },
+            }
+          );
+        }
+      } catch (err) {
+        // Reset cache so a transient error can retry on next call
+        emailIndexReadyPromise = null;
+        throw err;
+      }
+    })();
+  }
+  return emailIndexReadyPromise;
+}

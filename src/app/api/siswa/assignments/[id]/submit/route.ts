@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, CourseClass, Submission, User } from "@/models";
 import { validateContent } from "@/lib/profanity-filter";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -18,14 +19,14 @@ export async function POST(req: Request, context: RouteContext) {
 
     // 1. Validate Assignment Existence
     const assignment = await Assignment.findById(id);
-    if (!assignment || assignment.isArchived) {
+    if (!assignment) {
       return NextResponse.json(
-        { success: false, message: "Tugas tidak ditemukan atau telah diarsipkan" },
+        { success: false, message: "Tugas tidak ditemukan" },
         { status: 404 }
       );
     }
 
-    // 2. Validate Membership in the Class
+    // 2. Validate Membership & Archive Status in the Class
     if (!assignment.courseClassId) {
       return NextResponse.json(
         { success: false, message: "Tugas tidak terkait dengan kelas manapun" },
@@ -38,6 +39,17 @@ export async function POST(req: Request, context: RouteContext) {
       return NextResponse.json(
         { success: false, message: "Kelas tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (isCourseClassArchived(courseClass) || assignment.isArchived) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas atau tugas ini telah diarsipkan dan bersifat baca-saja. Pengumpulan tugas baru sudah ditutup.",
+        },
+        { status: 403 }
       );
     }
 

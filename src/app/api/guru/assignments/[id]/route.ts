@@ -4,6 +4,8 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, Submission, ClassPost, Quiz, CourseClass } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -40,6 +42,7 @@ export async function GET(_req: Request, context: RouteContext) {
   const { session, error } = await requireRole([
     "guru",
     "admin",
+    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;
@@ -57,7 +60,10 @@ export async function GET(_req: Request, context: RouteContext) {
     await ensureCommentIdsOnCollection(Assignment.collection, id);
 
     let assignment: any = await Assignment.findById(id)
-      .populate("courseClassId", "name code bannerColor studentIds teacherId classRombelId")
+      .populate(
+        "courseClassId",
+        "name code bannerColor studentIds teacherId classRombelId isActive isArchived archivedAt"
+      )
       .populate("classId", "name grade")
       .populate("teacherId", "name email degree")
       .populate("quizId");
@@ -67,15 +73,20 @@ export async function GET(_req: Request, context: RouteContext) {
     if (!assignment) {
       await ensureCommentIdsOnCollection(Quiz.collection, id);
       standaloneQuiz = await Quiz.findById(id)
-        .populate("courseClassId", "name code bannerColor studentIds teacherId classRombelId")
+        .populate(
+          "courseClassId",
+          "name code bannerColor studentIds teacherId classRombelId isActive isArchived archivedAt"
+        )
         .populate("teacherId", "name email degree");
 
       if (standaloneQuiz) {
         const linkedAssignment = await Assignment.findOne({
           quizId: standaloneQuiz._id,
-          isArchived: { $ne: true },
         })
-          .populate("courseClassId", "name code bannerColor studentIds teacherId classRombelId")
+          .populate(
+            "courseClassId",
+            "name code bannerColor studentIds teacherId classRombelId isActive isArchived archivedAt"
+          )
           .populate("classId", "name grade")
           .populate("teacherId", "name email degree")
           .populate("quizId");
@@ -193,6 +204,10 @@ export async function GET(_req: Request, context: RouteContext) {
             : null,
           turnedInCount,
           gradedCount,
+          isArchivedClass: isCourseClassArchived(assignmentObj.courseClassId),
+          isReadOnly:
+            ["admin", "kurikulum", "kepsek"].includes(session.role) ||
+            isCourseClassArchived(assignmentObj.courseClassId),
           currentUserRole: session.role,
           currentUserId: session.id,
         },
@@ -225,6 +240,10 @@ export async function GET(_req: Request, context: RouteContext) {
         updatedAt: quizObj.updatedAt,
         turnedInCount,
         gradedCount,
+        isArchivedClass: isCourseClassArchived(quizObj.courseClassId),
+        isReadOnly:
+          ["admin", "kurikulum", "kepsek"].includes(session.role) ||
+          isCourseClassArchived(quizObj.courseClassId),
         currentUserRole: session.role,
         currentUserId: session.id,
       },
@@ -275,16 +294,28 @@ export async function PUT(req: Request, context: RouteContext) {
     const existingAssignment = await Assignment.findById(id);
 
     if (existingAssignment) {
+      const parentCourseClass = existingAssignment.courseClassId
+        ? await CourseClass.findById(existingAssignment.courseClassId)
+            .select("teacherId isActive isArchived")
+            .lean()
+        : null;
+
+      if (parentCourseClass && isCourseClassArchived(parentCourseClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat mengubah tugas atau kuis.",
+          },
+          { status: 403 }
+        );
+      }
+
       if (
         session.role === "guru" &&
         existingAssignment.teacherId.toString() !== session.id
       ) {
-        const courseClass = existingAssignment.courseClassId
-          ? await CourseClass.findById(existingAssignment.courseClassId)
-              .select("teacherId")
-              .lean()
-          : null;
-        if (!courseClass || String((courseClass as any).teacherId) !== session.id) {
+        if (!parentCourseClass || String((parentCourseClass as any).teacherId) !== session.id) {
           return NextResponse.json(
             { success: false, message: "Akses ditolak: Anda bukan pemilik tugas ini" },
             { status: 403 }
@@ -312,15 +343,16 @@ export async function PUT(req: Request, context: RouteContext) {
         if (Array.isArray(questions)) {
           const sanitizedQuestions = questions.map(
             (q: Record<string, unknown>, idx: number) => {
-              const qText = String(
-                q?.question || q?.prompt || `Pertanyaan ${idx + 1}`
-              ).trim();
+              const qText = sanitizeQuizRichText(
+                q?.question ?? q?.prompt ?? `Pertanyaan ${idx + 1}`
+              );
               const rawPts =
                 q?.points !== undefined && q?.points !== null ? Number(q.points) : 10;
               const rawPtsFalse =
                 q?.pointsFalse !== undefined && q?.pointsFalse !== null
                   ? Number(q.pointsFalse)
                   : 0;
+              const rawImg = typeof q?.imageUrl === "string" ? q.imageUrl.trim() : "";
               return {
                 id: String(q?.id || `q-${idx + 1}-${Date.now()}`),
                 question: qText || `Pertanyaan ${idx + 1}`,
@@ -328,7 +360,7 @@ export async function PUT(req: Request, context: RouteContext) {
                   q?.type === "essay"
                     ? ("essay" as const)
                     : ("pilihan_ganda" as const),
-                imageUrl: q?.imageUrl ? String(q.imageUrl) : undefined,
+                imageUrl: rawImg && isSafeQuizImageUrl(rawImg) ? rawImg : undefined,
                 options: Array.isArray(q?.options)
                   ? q.options.map((o: unknown) => String(o || "").trim())
                   : [],
@@ -382,13 +414,25 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
+    const quizParentClass = existingQuiz.courseClassId
+      ? await CourseClass.findById(existingQuiz.courseClassId)
+          .select("teacherId isActive isArchived")
+          .lean()
+      : null;
+
+    if (quizParentClass && isCourseClassArchived(quizParentClass)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat mengubah kuis.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (session.role === "guru" && String(existingQuiz.teacherId) !== session.id) {
-      const courseClass = existingQuiz.courseClassId
-        ? await CourseClass.findById(existingQuiz.courseClassId)
-            .select("teacherId")
-            .lean()
-        : null;
-      if (!courseClass || String((courseClass as any).teacherId) !== session.id) {
+      if (!quizParentClass || String((quizParentClass as any).teacherId) !== session.id) {
         return NextResponse.json(
           { success: false, message: "Akses ditolak: Anda bukan pemilik kuis ini" },
           { status: 403 }
@@ -413,15 +457,16 @@ export async function PUT(req: Request, context: RouteContext) {
     if (Array.isArray(questions)) {
       const sanitizedQuestions = questions.map(
         (q: Record<string, unknown>, idx: number) => {
-          const qText = String(
-            q?.question || q?.prompt || `Pertanyaan ${idx + 1}`
-          ).trim();
+          const qText = sanitizeQuizRichText(
+            q?.question ?? q?.prompt ?? `Pertanyaan ${idx + 1}`
+          );
           const rawPts =
             q?.points !== undefined && q?.points !== null ? Number(q.points) : 10;
           const rawPtsFalse =
             q?.pointsFalse !== undefined && q?.pointsFalse !== null
               ? Number(q.pointsFalse)
               : 0;
+          const rawImg = typeof q?.imageUrl === "string" ? q.imageUrl.trim() : "";
           return {
             id: String(q?.id || `q-${idx + 1}-${Date.now()}`),
             question: qText || `Pertanyaan ${idx + 1}`,
@@ -429,7 +474,7 @@ export async function PUT(req: Request, context: RouteContext) {
               q?.type === "essay"
                 ? ("essay" as const)
                 : ("pilihan_ganda" as const),
-            imageUrl: q?.imageUrl ? String(q.imageUrl) : undefined,
+            imageUrl: rawImg && isSafeQuizImageUrl(rawImg) ? rawImg : undefined,
             options: Array.isArray(q?.options)
               ? q.options.map((o: unknown) => String(o || "").trim())
               : [],
@@ -499,6 +544,21 @@ export async function DELETE(_req: Request, context: RouteContext) {
 
     const existing = await Assignment.findById(id);
     if (existing) {
+      if (existing.courseClassId) {
+        const parentClass = await CourseClass.findById(existing.courseClassId)
+          .select("isActive isArchived")
+          .lean();
+        if (parentClass && isCourseClassArchived(parentClass)) {
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat menghapus tugas.",
+            },
+            { status: 403 }
+          );
+        }
+      }
       if (session.role === "guru" && existing.teacherId.toString() !== session.id) {
         return NextResponse.json(
           { success: false, message: "Akses ditolak: Anda bukan pemilik tugas ini" },
@@ -544,6 +604,22 @@ export async function DELETE(_req: Request, context: RouteContext) {
         { success: false, message: "Tugas atau kuis tidak ditemukan" },
         { status: 404 }
       );
+    }
+
+    if (existingQuiz.courseClassId) {
+      const parentClass = await CourseClass.findById(existingQuiz.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Tidak dapat menghapus kuis.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     if (session.role === "guru" && String(existingQuiz.teacherId) !== session.id) {

@@ -25,6 +25,7 @@ export async function POST(req: Request) {
     const courseClass = await CourseClass.findOne({
       code: cleanCode,
       isActive: true,
+      isArchived: { $ne: true },
     });
 
     if (!courseClass) {

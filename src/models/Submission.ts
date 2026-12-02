@@ -16,6 +16,31 @@ export interface IPrivateComment {
   createdAt: Date;
 }
 
+export interface IQuizViolation {
+  type: "tab_switch" | "window_blur" | "fullscreen_exit" | "visibility_hidden";
+  occurredAt: Date;
+  details?: string;
+}
+
+export interface IQuizDraftAnswer {
+  questionId: string;
+  answer: number | string | null;
+  updatedAt?: Date;
+}
+
+export type QuizAttemptStatus =
+  | "in_progress"
+  | "submitted"
+  | "terminated_violation"
+  | "terminated_exit"
+  | "terminated_timeout";
+
+export type QuizTerminationReason =
+  | "normal_submit"
+  | "violation_limit"
+  | "explicit_exit"
+  | "time_expired";
+
 export interface ISubmission {
   assignmentId?: mongoose.Types.ObjectId;
   quizId?: mongoose.Types.ObjectId;
@@ -47,6 +72,14 @@ export interface ISubmission {
     maxPoints?: number;
     pointsFalse?: number;
   }>;
+  draftAnswers?: IQuizDraftAnswer[];
+  attemptStatus?: QuizAttemptStatus;
+  violations?: IQuizViolation[];
+  violationCount?: number;
+  lastViolationAt?: Date | null;
+  terminationReason?: QuizTerminationReason | null;
+  terminatedAt?: Date | null;
+  lastSavedAt?: Date | null;
   startedAt?: Date;
   submittedAt: Date;
   gradedAt?: Date;
@@ -118,6 +151,43 @@ const SubmissionSchema = new Schema<ISubmission>(
         pointsFalse: { type: Number },
       },
     ],
+    draftAnswers: [
+      {
+        questionId: { type: String, required: true },
+        answer: { type: Schema.Types.Mixed },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
+    attemptStatus: {
+      type: String,
+      enum: [
+        "in_progress",
+        "submitted",
+        "terminated_violation",
+        "terminated_exit",
+        "terminated_timeout",
+      ],
+    },
+    violations: [
+      {
+        type: {
+          type: String,
+          enum: ["tab_switch", "window_blur", "fullscreen_exit", "visibility_hidden"],
+          required: true,
+        },
+        occurredAt: { type: Date, default: Date.now },
+        details: { type: String },
+      },
+    ],
+    violationCount: { type: Number, default: 0 },
+    lastViolationAt: { type: Date, default: null },
+    terminationReason: {
+      type: String,
+      enum: ["normal_submit", "violation_limit", "explicit_exit", "time_expired", null],
+      default: null,
+    },
+    terminatedAt: { type: Date, default: null },
+    lastSavedAt: { type: Date, default: null },
     startedAt: { type: Date },
     submittedAt: { type: Date, default: Date.now },
     gradedAt: { type: Date },

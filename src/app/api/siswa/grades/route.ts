@@ -100,7 +100,15 @@ export async function GET() {
 
       const title = sub.assignmentId?.title || sub.quizId?.title || "Tugas";
       const type = sub.assignmentId?.type || (sub.quizId ? "kuis" : "tugas");
+      const subCourseClassId = String(
+        sub.courseClassId?._id ||
+          sub.assignmentId?.courseClassId?._id ||
+          sub.courseClassId ||
+          ""
+      );
       const className =
+        sub.courseClassId?.subjectId?.name ||
+        sub.assignmentId?.subjectId?.name ||
         sub.courseClassId?.name ||
         sub.assignmentId?.courseClassId?.name ||
         "Mata Pelajaran";
@@ -112,6 +120,7 @@ export async function GET() {
 
       gradedItems.push({
         _id: sub._id.toString(),
+        courseClassId: subCourseClassId,
         title,
         type,
         className,
@@ -138,8 +147,10 @@ export async function GET() {
     // 5. Subject Breakdown per Joined Class
     const subjectBreakdown = await Promise.all(
       joinedClasses.map(async (c: any) => {
+        const cIdStr = c._id.toString();
+        const subjectDisplayName = c.subjectId?.name || c.name;
         const classSubmissions = gradedItems.filter(
-          (item) => item.className === c.name
+          (item) => item.courseClassId === cIdStr || item.className === subjectDisplayName
         );
 
         let classAverage = 0;

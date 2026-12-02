@@ -1,9 +1,24 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
-import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { CourseClass, ClassModel, Assignment, Subject, Quiz } from "@/models";
-import { getActiveStudentIdsForRombel, syncRombelStudents } from "@/lib/rombel-enrollment";
+import {
+  CourseClass,
+  Assignment,
+  Quiz,
+  Material,
+  Submission,
+} from "@/models";
+import {
+  getActiveStudentIdsForRombel,
+  syncRombelStudents,
+} from "@/lib/rombel-enrollment";
+import {
+  getActiveAcademicYearString,
+  getTeacherAssignedSubjectsAndRombels,
+  isCourseClassArchived,
+  validateGuruMapelClassCreation,
+} from "@/lib/teacher-subject-assignments";
 
 function generateClassCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -15,7 +30,12 @@ function generateClassCode(): string {
 }
 
 export async function GET(req: Request) {
-  const { session, error } = await requireRole(["guru", "admin", "kurikulum", "kepsek"]);
+  const { session, error } = await requireRole([
+    "guru",
+    "admin",
+    "kurikulum",
+    "kepsek",
+  ]);
   if (error || !session) return error;
 
   try {
@@ -24,28 +44,44 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || "";
     const academicYear = searchParams.get("academicYear") || "";
+    const statusParam = searchParams.get("status") || "";
+    const archivedParam = searchParams.get("archived") || "";
+    const teacherIdParam = searchParams.get("teacherId") || "";
 
-    const query: Record<string, unknown> = {
-      isActive: true,
-    };
+    const wantArchived =
+      statusParam === "archived" ||
+      archivedParam === "true" ||
+      archivedParam === "1";
+
+    const query: Record<string, unknown> = wantArchived
+      ? { $or: [{ isActive: false }, { isArchived: true }] }
+      : { isActive: true, isArchived: { $ne: true } };
 
     if (session.role === "guru") {
       query.teacherId = session.id;
+    } else if (teacherIdParam && teacherIdParam !== "all") {
+      query.teacherId = teacherIdParam;
     }
 
     if (search) {
-      query.$or = [
+      const searchCond = [
         { name: { $regex: search, $options: "i" } },
         { code: { $regex: search, $options: "i" } },
       ];
+      if (query.$or) {
+        query.$and = [{ $or: query.$or as any }, { $or: searchCond }];
+        delete query.$or;
+      } else {
+        query.$or = searchCond;
+      }
     }
 
     if (academicYear) {
       query.academicYear = academicYear;
     }
 
-    // Sync rombel students for active classes linked to a rombel when requested by Guru
-    if (session.role === "guru") {
+    // Sync rombel students ONLY for active classes when requested by Guru
+    if (session.role === "guru" && !wantArchived) {
       const preClasses = await CourseClass.find(query)
         .select("classRombelId assignedRombelIds")
         .lean();
@@ -59,51 +95,123 @@ export async function GET(req: Request) {
         }
       }
       if (rombelIdsToSync.size > 0) {
-        await Promise.all(Array.from(rombelIdsToSync).map((rid) => syncRombelStudents(rid)));
+        await Promise.all(
+          Array.from(rombelIdsToSync).map((rid) => syncRombelStudents(rid))
+        );
       }
     }
 
     const classes = await CourseClass.find(query)
-      .populate("subjectId", "name code category")
-      .populate("classRombelId", "name grade academicYear")
+      .populate({
+        path: "subjectId",
+        select: "name code category departmentId",
+        populate: { path: "departmentId", select: "name code" },
+      })
+      .populate({
+        path: "classRombelId",
+        select: "name grade academicYear departmentId",
+        populate: { path: "departmentId", select: "name code" },
+      })
       .populate("assignedRombelIds", "name grade academicYear")
-      .populate("teacherId", "name nip")
-      .sort({ createdAt: -1 })
+      .populate("teacherId", "name nip email degree")
+      .sort({ archivedAt: -1, updatedAt: -1, createdAt: -1 })
       .lean();
 
-    // Enrich with assignment count, quiz count, and student count
+    // Enrich with assignment count, quiz count, material count, submission count, and student count
     const enriched = await Promise.all(
-      classes.map(async (cls) => {
-        const [assignmentCount, quizCount] = await Promise.all([
-          Assignment.countDocuments({
-            courseClassId: cls._id,
-            isArchived: { $ne: true },
+      classes.map(async (cls: any) => {
+        const archived = isCourseClassArchived(cls);
+        const assignmentFilter: Record<string, unknown> = {
+          courseClassId: cls._id,
+          title: { $not: /forum[\s_-]*diskusi/i },
+          ...(archived ? {} : { isArchived: { $ne: true } }),
+        };
+
+        const [assignments, quizzes, materialCount] = await Promise.all([
+          Assignment.find(assignmentFilter)
+            .select("_id type quizId")
+            .lean(),
+          Quiz.find({ courseClassId: cls._id }).select("_id").lean(),
+          Material.countDocuments({ courseClassId: cls._id }),
+        ]);
+
+        const assignIds = assignments.map((a: any) => a._id);
+        const quizIds = quizzes.map((q: any) => q._id);
+
+        const linkedQuizIds = new Set<string>();
+        let ordinaryAssignmentCount = 0;
+        let quizAssignmentCount = 0;
+        for (const a of assignments as any[]) {
+          if (a.quizId) linkedQuizIds.add(String(a.quizId));
+          if (a.type === "kuis" || a.quizId) {
+            quizAssignmentCount++;
+          } else {
+            ordinaryAssignmentCount++;
+          }
+        }
+        const standaloneQuizCount = quizzes.filter(
+          (q: any) => !linkedQuizIds.has(String(q._id))
+        ).length;
+        const totalQuizCount = Math.max(
+          quizzes.length,
+          quizAssignmentCount + standaloneQuizCount
+        );
+
+        const subOrConds: Record<string, unknown>[] = [
+          { courseClassId: cls._id },
+        ];
+        if (assignIds.length > 0) {
+          subOrConds.push({ assignmentId: { $in: assignIds } });
+        }
+        if (quizIds.length > 0) {
+          subOrConds.push({ quizId: { $in: quizIds } });
+        }
+
+        const [submissionCount, gradedSubmissionCount] = await Promise.all([
+          Submission.countDocuments({
+            $or: subOrConds,
+            status: { $in: ["turned_in", "late", "graded"] },
           }),
-          Quiz.countDocuments({
-            courseClassId: cls._id,
+          Submission.countDocuments({
+            $or: subOrConds,
+            status: "graded",
           }),
         ]);
 
         const effectiveMethod =
-          (cls as { enrollmentMethod?: "rombel" | "invitation" }).enrollmentMethod ||
-          (cls.classRombelId ? "rombel" : "invitation");
+          (cls as { enrollmentMethod?: "rombel" | "invitation" })
+            .enrollmentMethod || (cls.classRombelId ? "rombel" : "invitation");
 
         return {
           ...cls,
+          isArchived: archived,
+          archivedAt: cls.archivedAt || (archived ? cls.updatedAt : null),
           enrollmentMethod: effectiveMethod,
-          studentCount: Array.isArray(cls.studentIds) ? cls.studentIds.length : 0,
-          assignmentCount,
-          quizCount,
+          studentCount: Array.isArray(cls.studentIds)
+            ? cls.studentIds.length
+            : 0,
+          assignmentCount: ordinaryAssignmentCount,
+          quizCount: totalQuizCount,
+          materialCount,
+          submissionCount,
+          gradedSubmissionCount,
         };
       })
     );
 
+    const teachingOptions =
+      session.role === "guru"
+        ? await getTeacherAssignedSubjectsAndRombels(session.id)
+        : undefined;
+
     return NextResponse.json({
       success: true,
       data: enriched,
+      ...(teachingOptions ? { teachingOptions } : {}),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Gagal memuat daftar kelas";
+    const message =
+      err instanceof Error ? err.message : "Gagal memuat daftar kelas";
     return NextResponse.json({ success: false, message }, { status: 500 });
   }
 }
@@ -117,75 +225,42 @@ export async function POST(req: Request) {
     const body = await req.json();
 
     const {
-      name,
       subjectId,
       classRombelId,
       assignedRombelIds,
       enrollmentMethod,
       password,
       description,
-      academicYear = "2026/2027 - Ganjil",
+      academicYear,
       bannerColor = "blue",
     } = body;
 
-    if (!name || !name.trim()) {
-      return NextResponse.json(
-        { success: false, message: "Nama kelas wajib diisi" },
-        { status: 400 }
-      );
-    }
+    // Strict server-side validation for every Mapel Class creation request (PART 2 Section 5)
+    const validation = await validateGuruMapelClassCreation({
+      teacherId: session.id,
+      userRole: session.role,
+      subjectId,
+      classRombelId,
+      assignedRombelIds,
+      password,
+    });
 
-    // TASK 1: Selecting ONE rombel is strictly mandatory for every newly created Mapel Class
-    if (Array.isArray(classRombelId)) {
-      return NextResponse.json(
-        { success: false, message: "Setiap Kelas Mapel hanya boleh ditetapkan ke tepat 1 Rombel" },
-        { status: 400 }
-      );
-    }
-
-    if (Array.isArray(assignedRombelIds) && assignedRombelIds.length > 1) {
-      return NextResponse.json(
-        { success: false, message: "Setiap Kelas Mapel hanya boleh memiliki 1 Rombel tujuan" },
-        { status: 400 }
-      );
-    }
-
-    const selectedRombelId =
-      typeof classRombelId === "string" && classRombelId.trim()
-        ? classRombelId.trim()
-        : Array.isArray(assignedRombelIds) && assignedRombelIds.length === 1 && typeof assignedRombelIds[0] === "string"
-        ? assignedRombelIds[0].trim()
-        : "";
-
-    if (!selectedRombelId || !mongoose.Types.ObjectId.isValid(selectedRombelId)) {
+    if (!validation.valid) {
       return NextResponse.json(
         {
           success: false,
-          message: "Wajib memilih 1 Rombel tujuan sebelum membuat Kelas Mapel",
+          message: validation.message || "Validasi pembuatan Kelas Mapel gagal.",
         },
-        { status: 400 }
+        { status: validation.status }
       );
     }
 
-    const rombelDoc = await ClassModel.findOne({
-      _id: selectedRombelId,
-      isActive: true,
-    });
-    if (!rombelDoc) {
-      return NextResponse.json(
-        { success: false, message: "Rombel yang dipilih tidak ditemukan atau tidak aktif" },
-        { status: 404 }
-      );
-    }
-
-    if (!password || !String(password).trim()) {
-      return NextResponse.json(
-        { success: false, message: "Password undangan kelas wajib diisi" },
-        { status: 400 }
-      );
-    }
-
-    const effectivePassword = String(password).trim();
+    const {
+      subjectDoc,
+      rombelDoc,
+      generatedClassroomName,
+      cleanPassword,
+    } = validation;
 
     // Generate unique 5-char invitation code so invitation credentials always remain functional
     let code = generateClassCode();
@@ -203,40 +278,41 @@ export async function POST(req: Request) {
     const method: "rombel" | "invitation" =
       enrollmentMethod === "invitation" ? "invitation" : "rombel";
     const initialStudents = await getActiveStudentIdsForRombel(rombelDoc._id);
-
-    // Resolve default subject if not provided
-    let resolvedSubjectId = subjectId || undefined;
-    if (!resolvedSubjectId) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const anySubject: any = await Subject.findOne({ isActive: true }).lean();
-      if (anySubject) {
-        resolvedSubjectId = anySubject._id;
-      }
-    }
+    const resolvedAcademicYear =
+      academicYear ||
+      rombelDoc.academicYear ||
+      (await getActiveAcademicYearString());
 
     const newCourseClass = await CourseClass.create({
-      name: name.trim(),
+      name: generatedClassroomName!,
       code,
-      password: effectivePassword,
+      password: cleanPassword,
       enrollmentMethod: method,
       teacherId: session.id,
-      subjectId: resolvedSubjectId,
+      subjectId: subjectDoc._id,
       classRombelId: rombelDoc._id,
       assignedRombelIds: [rombelDoc._id],
-      description: description?.trim() || "",
-      academicYear,
+      description: typeof description === "string" ? description.trim() : "",
+      academicYear: resolvedAcademicYear,
       bannerColor,
       studentIds: initialStudents,
       isActive: true,
+      isArchived: false,
+      archivedAt: null,
+      archivedBy: null,
     });
 
     await syncRombelStudents(rombelDoc._id);
 
     const populated = await CourseClass.findById(newCourseClass._id)
-      .populate("subjectId", "name code category")
+      .populate({
+        path: "subjectId",
+        select: "name code category departmentId",
+        populate: { path: "departmentId", select: "name code" },
+      })
       .populate("classRombelId", "name grade academicYear")
       .populate("assignedRombelIds", "name grade academicYear")
-      .populate("teacherId", "name nip")
+      .populate("teacherId", "name nip degree")
       .lean();
 
     return NextResponse.json(
@@ -248,7 +324,8 @@ export async function POST(req: Request) {
       { status: 201 }
     );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Gagal membuat kelas baru";
+    const message =
+      err instanceof Error ? err.message : "Gagal membuat kelas baru";
     return NextResponse.json({ success: false, message }, { status: 500 });
   }
 }

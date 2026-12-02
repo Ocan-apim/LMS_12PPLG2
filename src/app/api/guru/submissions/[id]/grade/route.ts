@@ -2,13 +2,14 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { Submission, Assignment, Quiz } from "@/models";
+import { Submission, Assignment, Quiz, CourseClass } from "@/models";
 import { validateComment, validateContent } from "@/lib/profanity-filter";
 import {
   evaluateQuizSubmission,
   normalizeRawScore,
   roundScore,
 } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -108,6 +109,24 @@ export async function POST(req: Request, context: RouteContext) {
         },
         { status: 403 }
       );
+    }
+
+    const parentCourseClassId =
+      sub.courseClassId || assignment?.courseClassId || quiz?.courseClassId;
+    if (parentCourseClassId) {
+      const parentCourseClass = await CourseClass.findById(parentCourseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentCourseClass && isCourseClassArchived(parentCourseClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Nilai atau umpan balik historis tidak dapat diubah.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // Validate feedback if present

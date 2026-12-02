@@ -21,6 +21,7 @@ export async function GET(req: Request) {
     // 1. Get all active course classes the student has joined or belongs to by rombel
     const joinedClasses = await CourseClass.find({
       isActive: true,
+      isArchived: { $ne: true },
       $or: [
         { studentIds: session.id },
         ...(studentRombelId ? [{ classRombelId: studentRombelId }, { assignedRombelIds: studentRombelId }] : []),
@@ -32,6 +33,10 @@ export async function GET(req: Request) {
       .lean();
 
     const joinedClassIds = joinedClasses.map((c) => c._id);
+    const classSubjectMap = new Map<string, string>();
+    joinedClasses.forEach((c: any) => {
+      classSubjectMap.set(String(c._id), c.subjectId?.name || c.name);
+    });
     const joinedRombelIds = joinedClasses
       .map((c: any) => c.classRombelId)
       .filter(Boolean);
@@ -207,12 +212,19 @@ export async function GET(req: Request) {
         icon = "math";
       }
 
+      const resolvedCourseClassId = String(a.courseClassId?._id || a.courseClassId || "");
+      const studentDisplayClassName =
+        a.subjectId?.name ||
+        classSubjectMap.get(resolvedCourseClassId) ||
+        a.courseClassId?.name ||
+        "Mata Pelajaran";
+
       return {
         _id: a._id.toString(),
         quizId: a.quizId ? String(a.quizId) : null,
         title: a.title,
-        subject: a.subjectId?.name || a.courseClassId?.name || "Mata Pelajaran",
-        className: a.courseClassId?.name || "",
+        subject: studentDisplayClassName,
+        className: studentDisplayClassName,
         teacherName: a.teacherId?.name || "Guru",
         dueDate: formattedDueDate,
         dueTime: formattedDueTime,
@@ -289,12 +301,18 @@ export async function GET(req: Request) {
           })
         : "";
 
+      const quizClassIdStr = String(q.courseClassId?._id || q.courseClassId || "");
+      const quizDisplaySubject =
+        classSubjectMap.get(quizClassIdStr) ||
+        q.courseClassId?.name ||
+        "Mata Pelajaran";
+
       enrichedAssignments.push({
         _id: q._id.toString(),
         quizId: q._id.toString(),
         title: q.title,
-        subject: q.courseClassId?.name || "Mata Pelajaran",
-        className: q.courseClassId?.name || "",
+        subject: quizDisplaySubject,
+        className: quizDisplaySubject,
         teacherName: q.teacherId?.name || "Guru",
         dueDate: formattedDueDate,
         dueTime: formattedDueTime,

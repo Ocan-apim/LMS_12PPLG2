@@ -14,6 +14,7 @@ import {
   calculateQuizMaxRawScore,
   resolveSubmissionScoring,
 } from "@/lib/quiz-scoring";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -36,7 +37,10 @@ export async function GET(_req: Request, context: RouteContext) {
 
     // Resolve either Assignment or standalone Quiz
     let assignment: any = await Assignment.findById(id)
-      .populate("courseClassId", "name code studentIds classRombelId teacherId")
+      .populate(
+        "courseClassId",
+        "name code studentIds classRombelId teacherId isActive isArchived archivedAt"
+      )
       .populate("classId", "name grade studentIds")
       .populate("quizId");
 
@@ -45,14 +49,16 @@ export async function GET(_req: Request, context: RouteContext) {
     if (!assignment) {
       quizDoc = await Quiz.findById(id).populate(
         "courseClassId",
-        "name code studentIds classRombelId teacherId"
+        "name code studentIds classRombelId teacherId isActive isArchived archivedAt"
       );
       if (quizDoc) {
         const linkedAssignment = await Assignment.findOne({
           quizId: quizDoc._id,
-          isArchived: { $ne: true },
         })
-          .populate("courseClassId", "name code studentIds classRombelId teacherId")
+          .populate(
+            "courseClassId",
+            "name code studentIds classRombelId teacherId isActive isArchived archivedAt"
+          )
           .populate("classId", "name grade studentIds")
           .populate("quizId");
 
@@ -323,7 +329,8 @@ export async function GET(_req: Request, context: RouteContext) {
           },
           items,
           currentUserRole: session.role,
-          isReadOnly: ["admin", "kurikulum", "kepsek"].includes(session.role),
+          isReadOnly: ["admin", "kurikulum", "kepsek"].includes(session.role) || isCourseClassArchived(assignment.courseClassId),
+          isArchivedClass: isCourseClassArchived(assignment.courseClassId),
         },
       },
       {

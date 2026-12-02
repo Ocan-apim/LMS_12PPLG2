@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/session";
 import { Department, ClassModel, User } from "@/models";
 
 export async function GET() {
-  const { error } = await requireRole("admin");
+  const { error } = await requireRole(["admin", "kurikulum"]);
   if (error) return error;
 
   try {

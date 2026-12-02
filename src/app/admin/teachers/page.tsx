@@ -30,7 +30,29 @@ interface TeacherItem {
   nip?: string;
   degree?: string;
   lastEducation?: string;
-  subjects?: Array<{ _id: string; name: string; code: string }>;
+  subjects?: Array<{
+    _id: string;
+    name: string;
+    code: string;
+    category?: "Umum" | "Kejuruan";
+    departmentId?: { _id: string; name: string; code: string } | null;
+  }>;
+  subjectAssignments?: Array<{
+    subjectId: string;
+    subject: {
+      _id: string;
+      name: string;
+      code: string;
+      category?: "Umum" | "Kejuruan";
+      departmentId?: { _id: string; name: string; code: string } | null;
+    };
+    rombels: Array<{
+      _id: string;
+      name: string;
+      grade: string;
+      departmentId?: { _id: string; name: string; code: string } | null;
+    }>;
+  }>;
   departmentId?: { _id: string; name: string; code: string };
   isHomeroomTeacher?: boolean;
   homeroomClassId?: { _id: string; name: string };
@@ -42,6 +64,8 @@ interface SubjectOption {
   _id: string;
   name: string;
   code: string;
+  category?: "Umum" | "Kejuruan";
+  departmentId?: { _id: string; name: string; code: string } | null;
 }
 
 interface DeptOption {
@@ -111,7 +135,6 @@ export default function AdminTeachersPage() {
     nip: "",
     degree: "",
     tahunBergabung: "",
-    selectedSubjectIds: [] as string[],
   });
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -125,29 +148,8 @@ export default function AdminTeachersPage() {
       tahunBergabung:
         teacher.tahunBergabung ||
         (teacher.joinDate ? new Date(teacher.joinDate).getFullYear().toString() : ""),
-      selectedSubjectIds: teacher.subjects?.map((s) => s._id) || [],
     });
     setEditError(null);
-  }
-
-  function handleToggleSubject(subjectId: string) {
-    setEditForm((prev) => {
-      const isSelected = prev.selectedSubjectIds.includes(subjectId);
-      if (isSelected) {
-        return {
-          ...prev,
-          selectedSubjectIds: prev.selectedSubjectIds.filter((id) => id !== subjectId),
-        };
-      } else {
-        if (prev.selectedSubjectIds.length >= 2) {
-          return prev;
-        }
-        return {
-          ...prev,
-          selectedSubjectIds: [...prev.selectedSubjectIds, subjectId],
-        };
-      }
-    });
   }
 
   async function handleSaveEdit(e: React.FormEvent) {
@@ -155,10 +157,6 @@ export default function AdminTeachersPage() {
     if (!editingTeacher) return;
     if (!editForm.name.trim()) {
       setEditError("Nama lengkap wajib diisi");
-      return;
-    }
-    if (editForm.selectedSubjectIds.length > 2) {
-      setEditError("Guru hanya dapat mengajar maksimal 2 mata pelajaran.");
       return;
     }
 
@@ -173,7 +171,6 @@ export default function AdminTeachersPage() {
           nip: editForm.nip.trim(),
           degree: editForm.degree.trim(),
           tahunBergabung: editForm.tahunBergabung.trim(),
-          subjects: editForm.selectedSubjectIds,
         }),
       });
       const json = await res.json();
@@ -378,7 +375,7 @@ export default function AdminTeachersPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Manajemen Guru</h1>
           <p className="text-sm text-slate-500">
-            Kelola data pendidik, profil, dan penugasan mata pelajaran seluruh guru di sistem.
+            Kelola data akun dan profil seluruh tenaga pendidik di sistem.
           </p>
         </div>
         <Link
@@ -508,8 +505,21 @@ export default function AdminTeachersPage() {
                     {t.nip || "-"}
                   </td>
                   <td className="py-4 px-6">
-                    <div className="flex flex-wrap gap-1.5">
-                      {t.subjects && t.subjects.length > 0 ? (
+                    <div className="flex flex-col gap-1.5">
+                      {t.subjectAssignments && t.subjectAssignments.length > 0 ? (
+                        t.subjectAssignments.map((sa) => (
+                          <div key={sa.subjectId} className="flex flex-wrap items-center gap-1">
+                            <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 border border-blue-200">
+                              {sa.subject?.name}
+                            </span>
+                            {sa.rombels && sa.rombels.length > 0 && (
+                              <span className="text-[11px] text-slate-500">
+                                ({sa.rombels.map((r) => r.name).join(", ")})
+                              </span>
+                            )}
+                          </div>
+                        ))
+                      ) : t.subjects && t.subjects.length > 0 ? (
                         t.subjects.map((s) => (
                           <span
                             key={s._id}
@@ -560,7 +570,7 @@ export default function AdminTeachersPage() {
                       <button
                         onClick={() => handleOpenEditModal(t)}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition"
-                        title="Edit Guru & Mapel"
+                        title="Edit Data Guru"
                       >
                         <Edit2 className="size-4" />
                       </button>
@@ -792,15 +802,15 @@ export default function AdminTeachersPage() {
         </div>
       )}
 
-      {/* Edit Teacher & Assign Subject Modal */}
+      {/* Edit Teacher Modal */}
       {editingTeacher && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Edit Data & Penugasan Guru</h3>
+                <h3 className="text-lg font-bold text-slate-900">Edit Data Guru</h3>
                 <p className="text-xs text-slate-500">
-                  Ubah profil pengajar dan assign mata pelajaran (maksimal 2 mata pelajaran).
+                  Ubah informasi profil dan identitas akun pengajar. Penugasan mapel & rombel dikelola oleh Kurikulum.
                 </p>
               </div>
               <button
@@ -891,67 +901,6 @@ export default function AdminTeachersPage() {
                     disabled
                     className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 font-mono text-xs text-slate-600 cursor-not-allowed"
                   />
-                </div>
-              </div>
-
-              {/* Subject Selection - Max 2 */}
-              <div className="pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Mata Pelajaran yang Diampu
-                  </label>
-                  <span
-                    className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                      editForm.selectedSubjectIds.length === 2
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-blue-50 text-blue-700"
-                    }`}
-                  >
-                    {editForm.selectedSubjectIds.length}/2 Terpilih
-                  </span>
-                </div>
-
-                {editForm.selectedSubjectIds.length >= 2 && (
-                  <p className="text-[11px] text-amber-600 mb-2">
-                    Batas maksimal 2 mapel tercapai. Hapus salah satu pilihan jika ingin memilih mapel lain.
-                  </p>
-                )}
-
-                <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50/50">
-                  {subjects.length === 0 ? (
-                    <p className="text-xs text-slate-400 col-span-2 text-center py-4">
-                      Belum ada data mata pelajaran.
-                    </p>
-                  ) : (
-                    subjects.map((sub) => {
-                      const isChecked = editForm.selectedSubjectIds.includes(sub._id);
-                      const isDisabled = !isChecked && editForm.selectedSubjectIds.length >= 2;
-                      return (
-                        <label
-                          key={sub._id}
-                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
-                            isChecked
-                              ? "bg-blue-50/80 border-blue-400 text-blue-900 font-medium"
-                              : isDisabled
-                              ? "bg-slate-100/60 border-slate-200 text-slate-400 cursor-not-allowed"
-                              : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={isDisabled}
-                            onChange={() => handleToggleSubject(sub._id)}
-                            className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="truncate font-semibold">{sub.name}</div>
-                            <div className="text-[10px] text-slate-400 font-mono">{sub.code}</div>
-                          </div>
-                        </label>
-                      );
-                    })
-                  )}
                 </div>
               </div>
 

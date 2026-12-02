@@ -48,7 +48,7 @@ export async function requireSession(
     const session: SessionUser = {
       id: String(dbUser._id),
       name: dbUser.name,
-      email: dbUser.email || tokenSession.email,
+      email: dbUser.email || "",
       role: dbUser.role as Role,
       loginUsername: dbUser.loginUsername,
       isActivated: dbUser.isActivated !== false,

@@ -42,6 +42,7 @@ interface DashboardData {
   classes: Array<{
     _id: string;
     name: string;
+    subjectName?: string;
     teacher: string;
     category: string;
     bannerColor: string;
@@ -321,7 +322,7 @@ export default function SiswaDashboardPage() {
                 <DashboardSubjectCard
                   key={c._id}
                   id={c._id}
-                  title={c.name}
+                  title={c.subjectName || c.name}
                   subtitle={c.teacher}
                   urgent={c.urgentText}
                   completed={c.completed}

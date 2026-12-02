@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, CourseClass, User, Quiz } from "@/models";
 import { validateComment } from "@/lib/profanity-filter";
+import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -187,6 +188,22 @@ export async function POST(req: Request, context: RouteContext) {
       );
     }
 
+    if (assignment.courseClassId) {
+      const parentClass = await CourseClass.findById(assignment.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     // Role check for guru
     if (session.role === "guru" && assignment.teacherId.toString() !== session.id) {
       const courseClass = await CourseClass.findById(assignment.courseClassId);
@@ -294,6 +311,22 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
+    if (assignment.courseClassId) {
+      const parentClass = await CourseClass.findById(assignment.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const commentIndex = (assignment.comments || []).findIndex(
       (c: { _id?: unknown }) => String(c._id) === String(commentId)
     );
@@ -364,6 +397,22 @@ export async function DELETE(req: Request, context: RouteContext) {
         { success: false, message: "Tugas atau kuis tidak ditemukan" },
         { status: 404 }
       );
+    }
+
+    if (assignment.courseClassId) {
+      const parentClass = await CourseClass.findById(assignment.courseClassId)
+        .select("isActive isArchived")
+        .lean();
+      if (parentClass && isCourseClassArchived(parentClass)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Kelas telah diarsipkan dan bersifat baca-saja. Komentar tidak dapat ditambah atau diubah.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const commentIndex = (assignment.comments || []).findIndex(

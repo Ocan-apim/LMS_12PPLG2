@@ -23,6 +23,10 @@ export interface ICourseClass {
     uploadedAt: Date;
   }>;
   isActive: boolean;
+  isArchived?: boolean;
+  archivedAt?: Date | null;
+  archivedBy?: mongoose.Types.ObjectId | null;
+  archivedReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,14 +59,20 @@ const CourseClassSchema = new Schema<ICourseClass>(
       },
     ],
     isActive: { type: Boolean, default: true },
+    isArchived: { type: Boolean, default: false },
+    archivedAt: { type: Date, default: null },
+    archivedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    archivedReason: { type: String, trim: true },
   },
   { timestamps: true }
 );
 
 CourseClassSchema.index({ teacherId: 1, isActive: 1 });
+CourseClassSchema.index({ teacherId: 1, isArchived: 1 });
 CourseClassSchema.index({ studentIds: 1, isActive: 1 });
 CourseClassSchema.index({ classRombelId: 1, isActive: 1 });
 CourseClassSchema.index({ assignedRombelIds: 1, isActive: 1 });
+CourseClassSchema.index({ isArchived: 1, isActive: 1 });
 
 export const CourseClass =
   models.CourseClass || model<ICourseClass>("CourseClass", CourseClassSchema);
