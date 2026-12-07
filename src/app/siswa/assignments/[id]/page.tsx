@@ -2,6 +2,8 @@
 
 import { use, useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { uploadMediaFile } from "@/lib/media-upload";
+import { AttachmentMediaPreview } from "@/components/media/AttachmentMediaPreview";
 import {
   ArrowLeft,
   Calendar,
@@ -163,25 +165,17 @@ export default function SiswaAssignmentDetailPage({ params }: PageProps) {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("entityType", "submissions");
-
-        const uploadRes = await fetch("/api/upload", {
-          method: "POST",
-          body: formData,
+        const uploaded = await uploadMediaFile({
+          file,
+          category: "submissions",
+          entityId: id,
         });
 
-        const uploadData = await uploadRes.json();
-        if (!uploadRes.ok || !uploadData.success) {
-          throw new Error(uploadData.message || `Gagal mengunggah file ${file.name}`);
-        }
-
         const uploadedAttachment: Attachment = {
-          name: uploadData.data.name || file.name,
-          url: uploadData.data.url,
-          type: uploadData.data.type || "document",
-          size: uploadData.data.size || "1.0 MB",
+          name: uploaded.name || file.name,
+          url: uploaded.url,
+          type: uploaded.type || "document",
+          size: uploaded.size || "1.0 MB",
           uploadedAt: new Date().toISOString(),
         };
 
@@ -473,25 +467,28 @@ export default function SiswaAssignmentDetailPage({ params }: PageProps) {
                   {assignment.attachments.map((file, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3 hover:bg-slate-50 transition"
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 hover:bg-slate-50 transition"
                     >
-                      <div className="flex items-center gap-3 overflow-hidden">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#eee9ff] text-[#674ce7]">
-                          <FileText className="size-4" />
-                        </span>
-                        <div className="overflow-hidden">
-                          <p className="truncate text-xs font-semibold text-slate-800">{file.name}</p>
-                          <p className="text-[10px] text-slate-400">{file.size || "1.0 MB"}</p>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3 overflow-hidden">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#eee9ff] text-[#674ce7]">
+                            <FileText className="size-4" />
+                          </span>
+                          <div className="overflow-hidden">
+                            <p className="truncate text-xs font-semibold text-slate-800">{file.name}</p>
+                            <p className="text-[10px] text-slate-400">{file.size || "1.0 MB"}</p>
+                          </div>
                         </div>
+                        <a
+                          href={`/api/files/download?url=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
+                          download={file.name}
+                          className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-[#674ce7] hover:shadow-xs"
+                          title="Unduh File"
+                        >
+                          <Download className="size-4" />
+                        </a>
                       </div>
-                      <a
-                        href={`/api/files/download?url=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
-                        download={file.name}
-                        className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-[#674ce7] hover:shadow-xs"
-                        title="Unduh File"
-                      >
-                        <Download className="size-4" />
-                      </a>
+                      <AttachmentMediaPreview url={file.url} name={file.name} type={file.type} />
                     </div>
                   ))}
                 </div>

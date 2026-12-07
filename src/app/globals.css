@@ -442,3 +442,85 @@ dialog::backdrop {
   background: rgba(15, 23, 42, 0.55);
   backdrop-filter: blur(2px);
 }
+
+/* ═══════════════════════════════════════════════════
+   LANDING PAGE — Scoped design tokens
+   These variables are scoped to .landing and do NOT
+   affect any existing LMS pages or components.
+   ═══════════════════════════════════════════════════ */
+
+.landing {
+  --landing-bg: #F5F5F0;
+  --landing-bg-dark: #111111;
+  --landing-text: #111111;
+  --landing-accent: #3155FF;
+  --landing-accent2: #C7F36B;
+  --landing-muted: #555555;
+}
+
+/* ── Landing: interactive features / railway / faq motion ── */
+
+@keyframes feature-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-feature-in {
+  animation: feature-panel-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── Landing: railway glow animations ── */
+
+@keyframes rail-travel {
+  from {
+    stroke-dashoffset: 0.06;
+  }
+  to {
+    stroke-dashoffset: -0.94;
+  }
+}
+
+@keyframes rail-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.rail-travel {
+  animation: rail-travel 3.2s ease-in-out infinite;
+}
+
+.rail-pulse {
+  animation: rail-pulse 2.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-travel {
+    display: none;
+  }
+
+  .rail-pulse {
+    animation: none;
+    opacity: 0.25;
+    transform: scale(1.6);
+  }
+}

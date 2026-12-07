@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AttachmentMediaPreview } from "@/components/media/AttachmentMediaPreview";
 import {
   ChevronLeft,
   Calendar,
@@ -246,7 +247,7 @@ export function SharedClassDetail({
       : userRole === "kurikulum"
       ? "/kurikulum/grades/classes"
       : userRole === "kepsek"
-      ? "/kepsek/teachers"
+      ? "/kepsek/classes"
       : "/siswa/courses");
 
   const defaultBackLabel =
@@ -1012,30 +1013,33 @@ export function SharedClassDetail({
               return (
                 <div
                   key={idx}
-                  className="flex items-center gap-3.5 rounded-xl border border-[#e4e6ef] bg-white p-4 shadow-xs hover:border-[#674ce7] transition group"
+                  className="rounded-xl border border-[#e4e6ef] bg-white p-4 shadow-xs hover:border-[#674ce7] transition group"
                 >
-                  <div className="grid size-11 place-items-center rounded-xl bg-slate-100 shrink-0 group-hover:bg-purple-50 transition">
-                    {icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="text-xs font-extrabold text-slate-900 truncate"
-                      title={file.name}
+                  <div className="flex items-center gap-3.5">
+                    <div className="grid size-11 place-items-center rounded-xl bg-slate-100 shrink-0 group-hover:bg-purple-50 transition">
+                      {icon}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-xs font-extrabold text-slate-900 truncate"
+                        title={file.name}
+                      >
+                        {file.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {file.size || "1.0 MB"}
+                      </p>
+                    </div>
+                    <a
+                      href={downloadUrl}
+                      download={file.name}
+                      className="p-1.5 text-slate-400 hover:text-[#0066FF] transition rounded-lg hover:bg-slate-100"
+                      title="Download berkas"
                     >
-                      {file.name}
-                    </p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {file.size || "1.0 MB"}
-                    </p>
+                      <Download className="size-4" />
+                    </a>
                   </div>
-                  <a
-                    href={downloadUrl}
-                    download={file.name}
-                    className="p-1.5 text-slate-400 hover:text-[#0066FF] transition rounded-lg hover:bg-slate-100"
-                    title="Download berkas"
-                  >
-                    <Download className="size-4" />
-                  </a>
+                  <AttachmentMediaPreview url={file.url} name={file.name} type={file.type} />
                 </div>
               );
             })}

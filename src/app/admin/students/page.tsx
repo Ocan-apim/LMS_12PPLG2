@@ -13,6 +13,7 @@ import {
   AlertCircle,
   X,
   TrendingUp,
+  Download,
 } from "lucide-react";
 import {
   Button,
@@ -87,6 +88,33 @@ export default function AdminStudentsPage() {
   // Delete modal
   const [deleteTarget, setDeleteTarget] = useState<StudentItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await fetch("/api/admin/students/export", {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.message || "Gagal mengekspor data siswa");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Data_Siswa.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal mengekspor data siswa");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function loadData(page = 1) {
     setLoading(true);
@@ -281,7 +309,16 @@ export default function AdminStudentsPage() {
             Kelola data akademik, profil, dan status pembelajaran seluruh siswa.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-xs disabled:opacity-50"
+          >
+            <Download className="size-4 text-slate-500" />
+            {exporting ? "Mengekspor..." : "Ekspor Excel"}
+          </button>
           <Link
             href="/admin/students/import"
             className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-xs"

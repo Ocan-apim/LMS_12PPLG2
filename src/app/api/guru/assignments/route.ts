@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { Assignment, CourseClass, ClassPost, Submission, Quiz } from "@/models";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 export async function GET(req: Request) {
   const { session, error } = await requireRole(["guru", "admin"]);
@@ -251,6 +252,21 @@ export async function POST(req: Request) {
     const populated = await Assignment.findById(newAssignment._id)
       .populate("courseClassId", "name code")
       .populate("classId", "name grade");
+
+    await recordTeacherActivity({
+      teacherId: session.id,
+      teacherName: session.name,
+      activityType: type === "kuis" ? "create_quiz" : "create_assignment",
+      recordType: type === "kuis" ? "quiz" : "assignment",
+      recordId: newAssignment._id,
+      recordTitle: newAssignment.title,
+      courseClassId: finalCourseClassId || undefined,
+      rombelId: finalClassId || undefined,
+      description:
+        type === "kuis"
+          ? `Membuat kuis "${newAssignment.title}"`
+          : `Membuat tugas "${newAssignment.title}"`,
+    });
 
     return NextResponse.json(
       { success: true, data: populated },

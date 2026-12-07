@@ -7,6 +7,7 @@ import { Bell, Menu, Search, X, Users, GraduationCap, BookOpen, Loader2 } from "
 import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import type { Role } from "@/types";
+import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
 
 type TopNavProps = {
   userName: string;
@@ -355,7 +356,7 @@ export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) 
             {photoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={photoUrl}
+                src={getOptimizedAvatarUrl(photoUrl, 64)}
                 alt={userName || "Profil"}
                 className="size-full object-cover"
               />

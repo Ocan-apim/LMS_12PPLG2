@@ -26,7 +26,6 @@ export async function GET(_req: Request, context: RouteContext) {
     "siswa",
     "guru",
     "admin",
-    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;

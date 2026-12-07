@@ -4,13 +4,14 @@ import { requireRole } from "@/lib/session";
 import { ClassPost, CourseClass } from "@/models";
 import { validateComment } from "@/lib/profanity-filter";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { session, error } = await requireRole(["guru", "admin", "siswa", "kurikulum", "kepsek"]);
+  const { session, error } = await requireRole(["guru", "admin", "siswa", "kepsek"]);
   if (error || !session) return error;
 
   try {
@@ -317,6 +318,17 @@ export async function POST(req: Request, context: RouteContext) {
       title: title.trim(),
       content: content ? content.trim() : "",
       comments: [],
+    });
+
+    await recordTeacherActivity({
+      teacherId: session.id,
+      teacherName: session.name,
+      activityType: "create_post",
+      recordType: "post",
+      recordId: newPost._id,
+      recordTitle: newPost.title,
+      courseClassId: id,
+      description: `Membuat pengumuman "${newPost.title}"`,
     });
 
     return NextResponse.json({ success: true, data: newPost }, { status: 201 });

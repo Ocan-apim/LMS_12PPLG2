@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { getOptimizedImageUrl } from "@/lib/cloudinary-url";
 import {
   Bold,
   Italic,
@@ -306,7 +307,7 @@ export function QuizRichTextEditor({
           </div>
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2">
             <img
-              src={imageUrl}
+              src={getOptimizedImageUrl(imageUrl, { width: 800, crop: "limit" })}
               alt="Pratinjau Gambar Soal"
               className="max-h-64 w-auto mx-auto object-contain rounded-lg"
             />

@@ -3,6 +3,8 @@
 import { use, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { deleteMediaAsset, uploadMediaFile } from "@/lib/media-upload";
+import { AttachmentMediaPreview } from "@/components/media/AttachmentMediaPreview";
 import {
   Users,
   Plus,
@@ -213,27 +215,18 @@ export default function GuruClassDetailPage({
       let fileData: SharedFile;
 
       if (selectedUploadFile) {
-        const formData = new FormData();
-        formData.append("file", selectedUploadFile);
-        formData.append("entityType", "classes");
-        formData.append("entityId", id);
-
-        const uploadRes = await fetch("/api/upload", {
-          method: "POST",
-          body: formData,
+        const uploaded = await uploadMediaFile({
+          file: selectedUploadFile,
+          category: "class-posts",
+          entityId: id,
+          courseClassId: id,
         });
-        const uploadJson = await uploadRes.json();
-        if (!uploadJson.success) {
-          alert(uploadJson.message || "Gagal mengunggah file");
-          setUploadingFile(false);
-          return;
-        }
 
         fileData = {
-          name: uploadJson.data.name,
-          url: uploadJson.data.url,
-          type: uploadJson.data.type,
-          size: uploadJson.data.size,
+          name: uploaded.name,
+          url: uploaded.url,
+          type: uploaded.type,
+          size: uploaded.size,
         };
       } else if (newFileName.trim() && newFileUrl.trim()) {
         fileData = {
@@ -274,6 +267,7 @@ export default function GuruClassDetailPage({
   async function handleDeleteSharedFile(idx: number) {
     if (!courseClass || !window.confirm("Hapus file yang dibagikan ini?")) return;
     const currentFiles = courseClass.sharedFiles || [];
+    const removedFile = currentFiles[idx];
     const newFiles = currentFiles.filter((_, i) => i !== idx);
 
     try {
@@ -285,6 +279,9 @@ export default function GuruClassDetailPage({
       const json = await res.json();
       if (json.success) {
         setCourseClass((prev) => (prev ? { ...prev, sharedFiles: newFiles } : prev));
+        if (removedFile?.url) {
+          void deleteMediaAsset({ url: removedFile.url });
+        }
       }
     } catch (err) {
       console.error("Gagal menghapus file:", err);
@@ -998,42 +995,45 @@ export default function GuruClassDetailPage({
                 sharedFiles.map((file, idx) => (
                   <div
                     key={idx}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 hover:bg-slate-100/80 transition"
+                    className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 hover:bg-slate-100/80 transition"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                        <FileText className="size-5" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                          <FileText className="size-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-900 truncate" title={file.name}>
+                            {file.name}
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {file.size || "1.2 MB"} • {file.type || "Dokumen"}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-slate-900 truncate" title={file.name}>
-                          {file.name}
-                        </p>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          {file.size || "1.2 MB"} • {file.type || "Dokumen"}
-                        </p>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <a
-                        href={`/api/files/download?path=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
-                        download={file.name}
-                        title="Unduh File"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition"
-                      >
-                        <Download className="size-4" />
-                      </a>
-                      {!courseClass.isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSharedFile(idx)}
-                          title="Hapus File"
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={`/api/files/download?path=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
+                          download={file.name}
+                          title="Unduh File"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition"
                         >
-                          <Trash2 className="size-4" />
-                        </button>
-                      )}
+                          <Download className="size-4" />
+                        </a>
+                        {!courseClass.isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSharedFile(idx)}
+                            title="Hapus File"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    <AttachmentMediaPreview url={file.url} name={file.name} type={file.type} />
                   </div>
                 ))
               )}

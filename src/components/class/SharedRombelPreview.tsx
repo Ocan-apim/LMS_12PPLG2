@@ -164,7 +164,7 @@ export function SharedRombelPreview({
       ? "/admin/classes"
       : role === "kurikulum"
       ? "/kurikulum/grades/classes"
-      : "/kepsek/teachers");
+      : "/kepsek/classes");
 
   const defaultBackLabel =
     backLabel ||
@@ -172,7 +172,7 @@ export function SharedRombelPreview({
       ? "Manajemen Kelas"
       : role === "kurikulum"
       ? "Data Kelas"
-      : "Monitor Guru");
+      : "Daftar Kelas");
 
   const fetchRombelPreview = useCallback(async () => {
     try {

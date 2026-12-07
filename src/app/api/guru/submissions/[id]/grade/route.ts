@@ -10,6 +10,7 @@ import {
   roundScore,
 } from "@/lib/quiz-scoring";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -62,6 +63,7 @@ export async function POST(req: Request, context: RouteContext) {
         { status: 404 }
       );
     }
+    const wasAlreadyGraded = sub.status === "graded" || Boolean(sub.gradedAt);
 
     // Resolve associated Assignment and/or Quiz
     let assignment: any = sub.assignmentId
@@ -296,6 +298,23 @@ export async function POST(req: Request, context: RouteContext) {
     }
 
     await sub.save();
+
+    if (sub.status === "graded") {
+      const targetTitle = assignment?.title || quiz?.title || "Penugasan";
+      await recordTeacherActivity({
+        teacherId: session.id,
+        teacherName: session.name,
+        activityType: wasAlreadyGraded ? "update_grade" : "grade_submission",
+        recordType: "submission",
+        recordId: sub._id,
+        recordTitle: targetTitle,
+        courseClassId: parentCourseClassId || undefined,
+        rombelId: assignment?.classId || undefined,
+        description: wasAlreadyGraded
+          ? `Memperbarui nilai pada "${targetTitle}"`
+          : `Menilai submisi pada "${targetTitle}"`,
+      });
+    }
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
 import {
   User as UserIcon,
   Mail,
@@ -450,7 +451,7 @@ export function RoleProfileView({ role }: { role?: Role }) {
               {user.photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={user.photoUrl}
+                  src={getOptimizedAvatarUrl(user.photoUrl, 128)}
                   alt={user.name}
                   className="size-full object-cover"
                 />

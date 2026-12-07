@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/session";
-import path from "node:path";
 import { uploadFile } from "@/lib/storage";
+import { connectDB } from "@/lib/mongodb";
+import { MediaAsset } from "@/models";
+import {
+  resolveUploadCategory,
+  validateUploadFileDescriptor,
+} from "@/lib/cloudinary";
 
 function formatBytes(bytes: number, decimals = 1) {
   if (bytes === 0) return "0 Bytes";
@@ -13,7 +18,13 @@ function formatBytes(bytes: number, decimals = 1) {
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requireRole(["guru", "admin", "siswa"]);
+  const { session, error } = await requireRole([
+    "guru",
+    "admin",
+    "siswa",
+    "kurikulum",
+    "kepsek",
+  ]);
   if (error || !session) return error;
 
   try {
@@ -29,47 +40,82 @@ export async function POST(req: Request) {
       );
     }
 
-    // Maximum 25MB
-    const MAX_FILE_SIZE = 25 * 1024 * 1024;
-    if (file.size > MAX_FILE_SIZE) {
+    const { category, folder } = resolveUploadCategory(entityType);
+
+    if (
+      ["kurikulum", "kepsek"].includes(session.role) &&
+      category !== "profiles"
+    ) {
       return NextResponse.json(
-        { success: false, message: "Ukuran file melebihi batas maksimum 25MB" },
-        { status: 400 }
+        { success: false, message: "Akses ditolak untuk kategori unggahan ini" },
+        { status: 403 }
       );
     }
 
-    // Disallow executable and dangerous script extensions
-    const dangerousExts = [".exe", ".bat", ".cmd", ".sh", ".php", ".phtml", ".vbs", ".msi", ".jar"];
-    const ext = path.extname(file.name).toLowerCase();
-    if (dangerousExts.includes(ext)) {
+    if (
+      session.role === "siswa" &&
+      !["submissions", "profiles", "general"].includes(category)
+    ) {
       return NextResponse.json(
-        { success: false, message: "Tipe file yang diunggah tidak diizinkan demi keamanan" },
-        { status: 400 }
+        { success: false, message: "Akses ditolak untuk kategori unggahan ini" },
+        { status: 403 }
       );
     }
 
-    // Sanitize entity folder name
-    const validFolders = [
-      "assignments",
-      "classes",
-      "submissions",
-      "materials",
-      "avatars",
-      "quiz-images",
-      "general",
-    ];
-    const targetFolder = validFolders.includes(entityType) ? entityType : "general";
+    const mimeType = file.type || "application/octet-stream";
+    const validation = validateUploadFileDescriptor({
+      filename: file.name,
+      mimeType,
+      size: file.size,
+      category,
+    });
+    if (!validation.valid) {
+      return NextResponse.json(
+        { success: false, message: validation.message },
+        { status: 400 }
+      );
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const mimeType = file.type || "application/octet-stream";
 
     // Upload via persistent storage adapter (Cloudinary / Supabase or local fallback)
     const uploadResult = await uploadFile({
       buffer,
       filename: file.name,
-      folder: targetFolder,
+      folder: category,
       mimeType,
+      userId: session.id,
     });
+
+    if (uploadResult.provider === "cloudinary" && uploadResult.publicId) {
+      try {
+        await connectDB();
+        await MediaAsset.findOneAndUpdate(
+          { publicId: uploadResult.publicId },
+          {
+            publicId: uploadResult.publicId,
+            secureUrl: uploadResult.url,
+            resourceType: uploadResult.resourceType || validation.resourceType,
+            format: uploadResult.format,
+            bytes: uploadResult.size || file.size,
+            originalFilename: file.name,
+            mimeType,
+            width: uploadResult.width,
+            height: uploadResult.height,
+            duration: uploadResult.duration,
+            category,
+            folder,
+            entityType: category,
+            entityId,
+            uploadedBy: session.id,
+            provider: "cloudinary",
+          },
+          { upsert: true, new: true }
+        );
+      } catch {
+        // Non-fatal metadata tracking error
+      }
+    }
 
     const formattedSize = formatBytes(uploadResult.size || file.size);
 
@@ -82,7 +128,14 @@ export async function POST(req: Request) {
           url: uploadResult.url,
           type: uploadResult.type || mimeType,
           size: formattedSize,
-          entityType: targetFolder,
+          bytes: uploadResult.size || file.size,
+          publicId: uploadResult.publicId,
+          resourceType: uploadResult.resourceType || validation.resourceType,
+          format: uploadResult.format,
+          width: uploadResult.width,
+          height: uploadResult.height,
+          duration: uploadResult.duration,
+          entityType: category,
           entityId,
           provider: uploadResult.provider,
           uploadedAt: new Date().toISOString(),

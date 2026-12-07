@@ -12,7 +12,7 @@ import {
 import { resolveSubmissionScoring, roundScore } from "@/lib/quiz-scoring";
 
 export async function GET(req: NextRequest) {
-  const { session, error } = await requireRole(["kurikulum", "kepsek", "admin"]);
+  const { session, error } = await requireRole(["kurikulum", "kepsek"]);
   if (error || !session) return error;
 
   try {

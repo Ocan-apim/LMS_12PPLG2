@@ -23,8 +23,8 @@ export default function KepsekClassDetailPage({
       <SharedRombelPreview
         rombelId={id}
         role="kepsek"
-        backHref="/kepsek/teachers"
-        backLabel="Monitor Guru"
+        backHref="/kepsek/classes"
+        backLabel="Daftar Kelas"
       />
     </Suspense>
   );

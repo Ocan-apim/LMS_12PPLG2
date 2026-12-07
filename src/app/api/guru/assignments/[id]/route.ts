@@ -6,6 +6,7 @@ import { Assignment, Submission, ClassPost, Quiz, CourseClass } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -42,7 +43,6 @@ export async function GET(_req: Request, context: RouteContext) {
   const { session, error } = await requireRole([
     "guru",
     "admin",
-    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;
@@ -402,6 +402,23 @@ export async function PUT(req: Request, context: RouteContext) {
         .populate("classId", "name grade")
         .populate("quizId");
 
+      if (updated) {
+        const isQuizType = updated.type === "kuis";
+        await recordTeacherActivity({
+          teacherId: session.id,
+          teacherName: session.name,
+          activityType: isQuizType ? "update_quiz" : "update_assignment",
+          recordType: isQuizType ? "quiz" : "assignment",
+          recordId: updated._id,
+          recordTitle: updated.title,
+          courseClassId: updated.courseClassId?._id || updated.courseClassId,
+          rombelId: updated.classId?._id || updated.classId,
+          description: isQuizType
+            ? `Memperbarui kuis "${updated.title}"`
+            : `Memperbarui tugas "${updated.title}"`,
+        });
+      }
+
       return NextResponse.json({ success: true, data: updated });
     }
 
@@ -503,6 +520,19 @@ export async function PUT(req: Request, context: RouteContext) {
         { refId: existingQuiz._id, type: "quiz" },
         { $set: { title: `Anda memulai Quiz: ${String(title).trim()}` } }
       );
+    }
+
+    if (updatedQuiz) {
+      await recordTeacherActivity({
+        teacherId: session.id,
+        teacherName: session.name,
+        activityType: "update_quiz",
+        recordType: "quiz",
+        recordId: updatedQuiz._id,
+        recordTitle: updatedQuiz.title,
+        courseClassId: updatedQuiz.courseClassId?._id || updatedQuiz.courseClassId || existingQuiz.courseClassId,
+        description: `Memperbarui kuis "${updatedQuiz.title}"`,
+      });
     }
 
     return NextResponse.json({

@@ -2,6 +2,7 @@
 
 import { use, useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { getOptimizedImageUrl } from "@/lib/cloudinary-url";
 import {
   ArrowLeft,
   Clock,
@@ -1039,7 +1040,7 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
                           {q.imageUrl && (
                             <div className="max-h-60 overflow-hidden rounded-lg border border-slate-200 bg-white p-2">
                               <img
-                                src={q.imageUrl}
+                                src={getOptimizedImageUrl(q.imageUrl, { width: 800, crop: "limit" })}
                                 alt={`Soal ${idx + 1}`}
                                 className="object-contain max-h-56 mx-auto"
                               />
@@ -1315,7 +1316,7 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
                   {currentQuestion.imageUrl && (
                     <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-2 max-h-80">
                       <img
-                        src={currentQuestion.imageUrl}
+                        src={getOptimizedImageUrl(currentQuestion.imageUrl, { width: 960, crop: "limit" })}
                         alt={`Gambar Soal ${currentIndex + 1}`}
                         className="object-contain max-h-72 mx-auto rounded-lg"
                       />

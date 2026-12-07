@@ -15,3 +15,5 @@ export { Notification } from "./Notification";
 export { SupportTicket } from "./SupportTicket";
 export { SupportMessage } from "./SupportMessage";
 export { StudentEvent } from "./StudentEvent";
+export { TeacherActivityLog } from "./TeacherActivityLog";
+export { MediaAsset } from "./MediaAsset";

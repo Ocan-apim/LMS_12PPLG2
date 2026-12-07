@@ -3,6 +3,8 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { getOptimizedImageUrl } from "@/lib/cloudinary-url";
+import { AttachmentMediaPreview } from "@/components/media/AttachmentMediaPreview";
 import {
   FileText,
   Download,
@@ -571,7 +573,7 @@ export default function AssignmentDetailPage({
                         {q.imageUrl && (
                           <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-2 max-h-64">
                             <img
-                              src={q.imageUrl}
+                              src={getOptimizedImageUrl(q.imageUrl, { width: 800, crop: "limit" })}
                               alt={`Gambar Soal ${qIdx + 1}`}
                               className="max-h-56 w-auto mx-auto object-contain rounded-lg"
                             />
@@ -631,30 +633,33 @@ export default function AssignmentDetailPage({
                   {attachments.map((file, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs hover:border-slate-300 transition"
+                      className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs hover:border-slate-300 transition"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                          <FileText className="size-5" />
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                            <FileText className="size-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {file.name}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              {file.size || "-"} • {file.type || "file"}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">
-                            {file.name}
-                          </p>
-                          <p className="text-[11px] text-slate-400">
-                            {file.size || "-"} • {file.type || "file"}
-                          </p>
-                        </div>
-                      </div>
 
-                      <a
-                        href={`/api/files/download?url=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
-                        download
-                        className="p-2 text-slate-400 hover:text-blue-600 transition"
-                        title="Unduh file"
-                      >
-                        <Download className="size-4" />
-                      </a>
+                        <a
+                          href={`/api/files/download?url=${encodeURIComponent(file.url)}&name=${encodeURIComponent(file.name)}`}
+                          download
+                          className="p-2 text-slate-400 hover:text-blue-600 transition"
+                          title="Unduh file"
+                        >
+                          <Download className="size-4" />
+                        </a>
+                      </div>
+                      <AttachmentMediaPreview url={file.url} name={file.name} type={file.type} />
                     </div>
                   ))}
                 </div>

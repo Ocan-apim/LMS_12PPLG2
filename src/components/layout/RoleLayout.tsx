@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requiresAccountActivation } from "@/lib/auth";
 import { ROLE_DASHBOARD } from "@/lib/roles";
 import { requireSession } from "@/lib/session";
+import { isEligibleForWaliKelas } from "@/lib/wali-kelas";
 import { RoleShell } from "@/components/layout/RoleShell";
 import type { Role } from "@/types";
 
@@ -30,11 +31,22 @@ export async function RoleLayout({
 
   const requiresActivation = requiresAccountActivation(session);
 
+  // Server-side eligibility: only Guru with an active Wali Kelas assignment get the switch.
+  let canSwitchWorkspace = false;
+  if (session.role === "guru" && !requiresActivation) {
+    try {
+      canSwitchWorkspace = await isEligibleForWaliKelas(session);
+    } catch {
+      canSwitchWorkspace = false;
+    }
+  }
+
   return (
     <RoleShell
       role={session.role}
       user={session}
       requiresActivation={requiresActivation}
+      canSwitchWorkspace={canSwitchWorkspace}
     >
       {requiresActivation ? null : children}
     </RoleShell>

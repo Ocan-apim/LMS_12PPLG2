@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/session";
 import { CourseClass, Material } from "@/models";
 import { validateFields } from "@/lib/profanity-filter";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -14,7 +15,6 @@ export async function GET(_req: Request, context: RouteContext) {
     "guru",
     "admin",
     "siswa",
-    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;
@@ -136,6 +136,17 @@ export async function POST(req: Request, context: RouteContext) {
         $push: { sharedFiles: { $each: attachments } },
       });
     }
+
+    await recordTeacherActivity({
+      teacherId: session.id,
+      teacherName: session.name,
+      activityType: "upload_material",
+      recordType: "material",
+      recordId: newMaterial._id,
+      recordTitle: newMaterial.title,
+      courseClassId: id,
+      description: `Mengunggah materi "${newMaterial.title}"`,
+    });
 
     return NextResponse.json(
       {

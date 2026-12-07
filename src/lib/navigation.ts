@@ -59,6 +59,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   ],
   kurikulum: [
     { href: "/kurikulum", label: "Dashboard", icon: "dashboard" },
+    { href: "/kurikulum/teacher-activities", label: "Aktivitas Guru", icon: "overview" },
     { href: "/kurikulum/teachers", label: "Data Guru", icon: "teachers" },
     { href: "/kurikulum/assignments", label: "Penugasan Mapel", icon: "subjects" },
     { href: "/kurikulum/academic-years", label: "Tahun Ajaran", icon: "schedule" },
@@ -71,6 +72,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   kepsek: [
     { href: "/kepsek", label: "Dashboard", icon: "dashboard" },
     { href: "/kepsek/overview", label: "Ringkasan", icon: "overview" },
+    { href: "/kepsek/classes", label: "Kelas", icon: "classes" },
     { href: "/kepsek/teachers", label: "Guru", icon: "teachers" },
     { href: "/kepsek/reports", label: "Laporan", icon: "reports" },
     { href: "/kepsek/profile", label: "Profil", icon: "users" },
@@ -86,6 +88,23 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
     { href: "/siswa/profile", label: "Profil", icon: "users" },
   ],
 };
+
+export type Workspace = "guru" | "wali-kelas";
+
+export const GURU_HOME = "/guru";
+export const WALI_KELAS_HOME = "/wali-kelas";
+
+/**
+ * Navigation for the Wali Kelas workspace mode (an existing Guru account working
+ * in a separate workspace context — NOT a separate role).
+ */
+export const WALI_KELAS_NAV: NavItem[] = [
+  { href: WALI_KELAS_HOME, label: "Dashboard Wali Kelas", icon: "dashboard" },
+  { href: `${WALI_KELAS_HOME}/students`, label: "Data Siswa", icon: "students" },
+  { href: `${WALI_KELAS_HOME}/grades`, label: "Nilai Akademik", icon: "grades" },
+  { href: `${WALI_KELAS_HOME}/class-grades`, label: "Nilai Kelas", icon: "classes" },
+  { href: `${WALI_KELAS_HOME}/rankings`, label: "Peringkat Siswa", icon: "overview" },
+];
 
 export const LOGIN_ROLES: {
   role: Role;

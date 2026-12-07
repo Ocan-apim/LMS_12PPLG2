@@ -19,6 +19,7 @@ import {
   isCourseClassArchived,
   validateGuruMapelClassCreation,
 } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 function generateClassCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -33,7 +34,6 @@ export async function GET(req: Request) {
   const { session, error } = await requireRole([
     "guru",
     "admin",
-    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;
@@ -303,6 +303,23 @@ export async function POST(req: Request) {
     });
 
     await syncRombelStudents(rombelDoc._id);
+
+    await recordTeacherActivity({
+      teacherId: session.id,
+      teacherName: session.name,
+      activityType: "create_class",
+      recordType: "course_class",
+      recordId: newCourseClass._id,
+      recordTitle: newCourseClass.name,
+      courseClassId: newCourseClass._id,
+      courseClassName: newCourseClass.name,
+      subjectId: subjectDoc._id,
+      subjectName: subjectDoc.name,
+      rombelId: rombelDoc._id,
+      rombelName: rombelDoc.name,
+      academicYear: resolvedAcademicYear,
+      description: `Membuat kelas mapel "${newCourseClass.name}" (${subjectDoc.name} - ${rombelDoc.name})`,
+    });
 
     const populated = await CourseClass.findById(newCourseClass._id)
       .populate({

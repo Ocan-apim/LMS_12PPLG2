@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { uploadMediaFile } from "@/lib/media-upload";
+import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
 import {
   User,
   Mail,
@@ -207,21 +209,11 @@ export function StudentSettings() {
       setUploadingAvatar(true);
       setAvatarStatus(null);
 
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("entityType", "avatars");
-
-      const uploadRes = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
+      const uploaded = await uploadMediaFile({
+        file,
+        category: "profiles",
       });
-      const uploadJson = await uploadRes.json();
-
-      if (!uploadJson.success || !uploadJson.data?.url) {
-        throw new Error(uploadJson.message || "Gagal mengunggah foto");
-      }
-
-      const photoUrl = uploadJson.data.url;
+      const photoUrl = uploaded.url;
 
       const patchRes = await fetch("/api/siswa/profile", {
         method: "PATCH",
@@ -345,7 +337,7 @@ export function StudentSettings() {
               {account?.photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={account.photoUrl}
+                  src={getOptimizedAvatarUrl(account.photoUrl, 192)}
                   alt={account.name}
                   className="size-full object-cover"
                 />

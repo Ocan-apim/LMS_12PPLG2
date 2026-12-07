@@ -17,8 +17,11 @@ import {
   ClassModel,
   Department,
   Subject,
+  MediaAsset,
 } from "@/models";
 import { resolveSubmissionScoring, roundScore } from "@/lib/quiz-scoring";
+import { isMediaReferencedInDatabase } from "@/lib/media-lifecycle";
+import { deleteStoredFile } from "@/lib/storage";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_NUMBER_REGEX = /^[A-Za-z0-9.\s-]{3,30}$/;
@@ -658,9 +661,15 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
       }
     }
 
-    // 7. Optional Photo URL update
+    // 7. Optional Photo URL update (with safe cleanup of replaced/removed photo)
+    let previousPhotoUrlToCleanup: string | null = null;
     if (body.photoUrl !== undefined && typeof body.photoUrl === "string") {
-      user.photoUrl = body.photoUrl.trim();
+      const nextPhotoUrl = body.photoUrl.trim();
+      const oldPhotoUrl = (user.photoUrl || "").trim();
+      if (oldPhotoUrl && oldPhotoUrl !== nextPhotoUrl) {
+        previousPhotoUrlToCleanup = oldPhotoUrl;
+      }
+      user.photoUrl = nextPhotoUrl;
       hasChanges = true;
     }
 
@@ -736,6 +745,23 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
 
     if (hasChanges) {
       await user.save();
+    }
+
+    if (previousPhotoUrlToCleanup) {
+      try {
+        const stillReferenced = await isMediaReferencedInDatabase({
+          url: previousPhotoUrlToCleanup,
+          excludeUserId: String(user._id),
+        });
+        if (!stillReferenced) {
+          const deleted = await deleteStoredFile(previousPhotoUrlToCleanup);
+          if (deleted) {
+            await MediaAsset.deleteMany({ secureUrl: previousPhotoUrlToCleanup }).catch(() => {});
+          }
+        }
+      } catch {
+        // Non-fatal best-effort cleanup
+      }
     }
 
     if (usernameChanged) {

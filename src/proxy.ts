@@ -114,13 +114,37 @@ export async function proxy(request: NextRequest) {
     siswa: "/siswa",
   };
 
-  // Transferred responsibility: Admin can no longer access Tahun Ajaran management route
+  // Wali Kelas is a workspace mode for Guru accounts only (final eligibility is
+  // validated server-side in the layout/page/API against the active assignment).
+  if (
+    (pathname === "/wali-kelas" || pathname.startsWith("/wali-kelas/")) &&
+    session.role !== "guru"
+  ) {
+    return NextResponse.redirect(
+      new URL(isRole(session.role) ? ROLE_DASHBOARD[session.role] : "/login", request.url)
+    );
+  }
+
+  // Transferred/removed responsibilities: Admin cannot access Tahun Ajaran or Nilai Mapel
   if (
     session.role === "admin" &&
     (pathname === "/admin/academic-years" ||
-      pathname.startsWith("/admin/academic-years/"))
+      pathname.startsWith("/admin/academic-years/") ||
+      pathname === "/admin/grades/subjects" ||
+      pathname.startsWith("/admin/grades/subjects/") ||
+      pathname === "/admin/nilai-mapel" ||
+      pathname.startsWith("/admin/nilai-mapel/"))
   ) {
     return NextResponse.redirect(new URL("/admin", request.url));
+  }
+
+  // Kurikulum cannot enter classroom-inspection pages; focus on academic management & teacher activity history
+  if (
+    session.role === "kurikulum" &&
+    (pathname === "/kurikulum/classes" ||
+      pathname.startsWith("/kurikulum/classes/"))
+  ) {
+    return NextResponse.redirect(new URL("/kurikulum", request.url));
   }
 
   for (const [role, prefix] of Object.entries(rolePrefixes)) {

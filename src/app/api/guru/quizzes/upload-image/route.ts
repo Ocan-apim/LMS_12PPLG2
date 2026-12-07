@@ -3,7 +3,7 @@ import path from "node:path";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { CourseClass, Quiz } from "@/models";
+import { CourseClass, MediaAsset, Quiz } from "@/models";
 import { deleteStoredFile, uploadFile } from "@/lib/storage";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import { isSafeQuizImageUrl } from "@/lib/rich-text";
@@ -199,7 +199,36 @@ export async function POST(req: Request) {
       filename: file.name || `soal_${Date.now()}.png`,
       folder: "quiz-images",
       mimeType: verifiedMime,
+      userId: session.id,
     });
+
+    if (uploadResult.provider === "cloudinary" && uploadResult.publicId) {
+      try {
+        await MediaAsset.findOneAndUpdate(
+          { publicId: uploadResult.publicId },
+          {
+            publicId: uploadResult.publicId,
+            secureUrl: uploadResult.url,
+            resourceType: uploadResult.resourceType || "image",
+            format: uploadResult.format,
+            bytes: uploadResult.size,
+            originalFilename: uploadResult.name,
+            mimeType: verifiedMime,
+            width: uploadResult.width,
+            height: uploadResult.height,
+            category: "quiz-images",
+            folder: "learnix/quiz-images",
+            entityType: "quiz-images",
+            entityId: quizId || courseClassId || undefined,
+            uploadedBy: session.id,
+            provider: "cloudinary",
+          },
+          { upsert: true, new: true }
+        );
+      } catch {
+        // non-fatal
+      }
+    }
 
     return NextResponse.json(
       {
@@ -211,6 +240,9 @@ export async function POST(req: Request) {
           size: uploadResult.size,
           type: uploadResult.type,
           provider: uploadResult.provider,
+          publicId: uploadResult.publicId,
+          width: uploadResult.width,
+          height: uploadResult.height,
         },
       },
       { status: 201 }
@@ -280,6 +312,9 @@ export async function DELETE(req: Request) {
     }
 
     const deleted = await deleteStoredFile(url);
+    if (deleted) {
+      await MediaAsset.deleteMany({ secureUrl: url }).catch(() => {});
+    }
     return NextResponse.json({
       success: true,
       deleted,

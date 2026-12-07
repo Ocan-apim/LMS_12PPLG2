@@ -79,7 +79,7 @@ export function TestimonialCarousel() {
         {doubled.map((item, index) => (
           <article
             key={`${item.name}-${index}`}
-            className="w-[340px] shrink-0 rounded-xl border border-[var(--border)] bg-white p-8 transition duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow)]"
+            className="w-[340px] shrink-0 rounded-xl border border-[var(--border)] bg-white p-8 text-[#111111] transition duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow)]"
           >
             <p className="text-[#f9a825]">*****</p>
             <p className="mt-5 text-sm italic leading-6">&quot;{item.quote}&quot;</p>

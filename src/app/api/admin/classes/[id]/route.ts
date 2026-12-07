@@ -24,7 +24,7 @@ type RouteContext = {
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { error } = await requireRole(["admin", "kurikulum", "kepsek", "guru"]);
+  const { error } = await requireRole(["admin", "kepsek", "guru"]);
   if (error) return error;
 
   try {

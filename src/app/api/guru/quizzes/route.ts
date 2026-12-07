@@ -5,6 +5,7 @@ import { Quiz, CourseClass, ClassPost } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 const MAX_QUIZ_DURATION_MINUTES = 300;
 const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
@@ -208,6 +209,17 @@ export async function POST(req: Request) {
       content: `${sanitizedQuestions.length} Soal • Poin Mentah Maksimal: ${rawTotalPoints} (Skala Nilai Akhir: 100)`,
       refId: quiz._id,
       comments: [],
+    });
+
+    await recordTeacherActivity({
+      teacherId: session.id,
+      teacherName: session.name,
+      activityType: "create_quiz",
+      recordType: "quiz",
+      recordId: quiz._id,
+      recordTitle: quiz.title,
+      courseClassId,
+      description: `Membuat kuis "${quiz.title}" (${sanitizedQuestions.length} soal)`,
     });
 
     return NextResponse.json({ success: true, data: quiz }, { status: 201 });

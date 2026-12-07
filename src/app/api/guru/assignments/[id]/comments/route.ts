@@ -111,7 +111,7 @@ async function isStudentEnrolledInAssignmentClass(studentId: string, courseClass
 }
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { session, error } = await requireRole(["guru", "admin", "siswa", "kurikulum", "kepsek"]);
+  const { session, error } = await requireRole(["guru", "admin", "siswa", "kepsek"]);
   if (error || !session) return error;
 
   try {

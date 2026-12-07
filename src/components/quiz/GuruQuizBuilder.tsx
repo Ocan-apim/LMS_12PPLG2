@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { uploadMediaFile } from "@/lib/media-upload";
 import {
   Clock,
   Award,
@@ -372,24 +373,15 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
 
     setUploadingImage(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      if (selectedClassId) formData.append("courseClassId", selectedClassId);
-      if (editQuizId) formData.append("quizId", editQuizId);
-
-      const res = await fetch("/api/guru/quizzes/upload-image", {
-        method: "POST",
-        body: formData,
+      const uploaded = await uploadMediaFile({
+        file,
+        category: "quiz-images",
+        courseClassId: selectedClassId || undefined,
+        quizId: editQuizId || undefined,
       });
-      const json = await res.json();
-
-      if (!res.ok || !json.success || !json.data?.url) {
-        setError(json.message || "Gagal mengunggah gambar soal.");
-        return;
-      }
 
       const previousUrl = activeQuestion.imageUrl;
-      const newUrl = String(json.data.url);
+      const newUrl = uploaded.url;
       sessionUploadedUrlsRef.current.add(newUrl);
 
       const updatedQuestions = questions.map((q, idx) =>
@@ -400,8 +392,10 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
       if (previousUrl && previousUrl !== newUrl) {
         void cleanupUnreferencedSessionImage(previousUrl, updatedQuestions);
       }
-    } catch {
-      setError("Terjadi kesalahan saat mengunggah gambar soal.");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Terjadi kesalahan saat mengunggah gambar soal."
+      );
     } finally {
       setUploadingImage(false);
     }

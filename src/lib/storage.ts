@@ -1,12 +1,20 @@
 import path from "node:path";
-import crypto from "node:crypto";
 import { writeFile, mkdir, unlink } from "node:fs/promises";
+import {
+  deleteCloudinaryAsset,
+  isCloudinaryConfigured,
+  parseCloudinaryUrl,
+  resolveUploadCategory,
+  uploadBufferToCloudinary,
+} from "@/lib/cloudinary";
+import type { MediaResourceType } from "@/models/MediaAsset";
 
 export interface UploadFileOptions {
   buffer: Buffer;
   filename: string;
   folder: string;
   mimeType: string;
+  userId?: string;
 }
 
 export interface UploadResult {
@@ -15,6 +23,12 @@ export interface UploadResult {
   size: number;
   type: string;
   provider: "local" | "cloudinary" | "supabase";
+  publicId?: string;
+  resourceType?: MediaResourceType;
+  format?: string;
+  width?: number;
+  height?: number;
+  duration?: number;
 }
 
 /**
@@ -24,41 +38,34 @@ export interface UploadResult {
  * Prevents Vercel serverless filesystem write errors (ENOENT /var/task/public/uploads).
  */
 export async function uploadFile(options: UploadFileOptions): Promise<UploadResult> {
-  const { buffer, filename, folder, mimeType } = options;
+  const { buffer, filename, folder, mimeType, userId } = options;
 
   const isVercel = Boolean(process.env.VERCEL || process.env.NOW_REGION);
   const isProduction = process.env.NODE_ENV === "production" || isVercel;
 
-  // 1. Try Cloudinary if credentials are present
-  const cloudinaryCloudName =
-    process.env.CLOUDINARY_CLOUD_NAME ||
-    (process.env.CLOUDINARY_URL
-      ? process.env.CLOUDINARY_URL.split("@")[1]?.replace(/^\/+/, "")
-      : undefined);
-
-  let cloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
-  let cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  if (process.env.CLOUDINARY_URL && (!cloudinaryApiKey || !cloudinaryApiSecret)) {
-    try {
-      const parsed = new URL(process.env.CLOUDINARY_URL);
-      cloudinaryApiKey = parsed.username;
-      cloudinaryApiSecret = parsed.password;
-    } catch {
-      // ignore
-    }
-  }
-
-  if (cloudinaryCloudName && cloudinaryApiKey && cloudinaryApiSecret) {
-    return uploadToCloudinary({
+  // 1. Try Cloudinary via official SDK if credentials are present
+  if (isCloudinaryConfigured()) {
+    const resolved = resolveUploadCategory(folder);
+    const cloudRes = await uploadBufferToCloudinary({
       buffer,
       filename,
-      folder,
-      mimeType,
-      cloudName: cloudinaryCloudName,
-      apiKey: cloudinaryApiKey,
-      apiSecret: cloudinaryApiSecret,
+      folder: resolved.folder,
+      resourceType: "auto",
+      userId,
     });
+    return {
+      url: cloudRes.secureUrl,
+      name: filename,
+      size: cloudRes.bytes,
+      type: mimeType,
+      provider: "cloudinary",
+      publicId: cloudRes.publicId,
+      resourceType: cloudRes.resourceType,
+      format: cloudRes.format,
+      width: cloudRes.width,
+      height: cloudRes.height,
+      duration: cloudRes.duration,
+    };
   }
 
   // 2. Try Supabase Storage if credentials are present
@@ -107,63 +114,6 @@ export async function uploadFile(options: UploadFileOptions): Promise<UploadResu
     size: buffer.length,
     type: mimeType,
     provider: "local",
-  };
-}
-
-/**
- * Upload to Cloudinary using standard REST API (no external npm dependencies required)
- */
-async function uploadToCloudinary(params: {
-  buffer: Buffer;
-  filename: string;
-  folder: string;
-  mimeType: string;
-  cloudName: string;
-  apiKey: string;
-  apiSecret: string;
-}): Promise<UploadResult> {
-  const { buffer, filename, folder, mimeType, cloudName, apiKey, apiSecret } = params;
-
-  const timestamp = Math.floor(Date.now() / 1000);
-  const targetFolder = `learnix/${folder}`;
-  const cleanBaseName = filename.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
-  const publicId = `${cleanBaseName}_${Date.now()}`;
-
-  // Signature: folder=learnix/submissions&public_id=xxx&timestamp=xxx<api_secret>
-  const paramsToSign = `folder=${targetFolder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
-  const signature = crypto.createHash("sha1").update(paramsToSign).digest("hex");
-
-  const formData = new FormData();
-  const uint8 = new Uint8Array(buffer);
-  const blob = new Blob([uint8], { type: mimeType });
-  formData.append("file", blob, filename);
-  formData.append("api_key", apiKey);
-  formData.append("timestamp", String(timestamp));
-  formData.append("signature", signature);
-  formData.append("folder", targetFolder);
-  formData.append("public_id", publicId);
-
-  // Cloudinary auto resource_type handles images, raw documents (pdf, docx, etc.), and videos
-  const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`;
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    body: formData,
-  });
-
-  const json = await response.json();
-
-  if (!response.ok || !json.secure_url) {
-    const errorMsg = json?.error?.message || response.statusText || "Gagal upload ke Cloudinary";
-    throw new Error(`Cloudinary Error: ${errorMsg}`);
-  }
-
-  return {
-    url: json.secure_url,
-    name: filename,
-    size: json.bytes || buffer.length,
-    type: mimeType,
-    provider: "cloudinary",
   };
 }
 
@@ -239,58 +189,11 @@ export async function deleteStoredFile(url: string): Promise<boolean> {
     }
   }
 
-  // 2. Cloudinary asset
+  // 2. Cloudinary asset (supports image, video, and raw resource types)
   if (trimmed.includes("res.cloudinary.com/")) {
-    const cloudinaryCloudName =
-      process.env.CLOUDINARY_CLOUD_NAME ||
-      (process.env.CLOUDINARY_URL
-        ? process.env.CLOUDINARY_URL.split("@")[1]?.replace(/^\/+/, "")
-        : undefined);
-    let cloudinaryApiKey = process.env.CLOUDINARY_API_KEY;
-    let cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET;
-
-    if (process.env.CLOUDINARY_URL && (!cloudinaryApiKey || !cloudinaryApiSecret)) {
-      try {
-        const parsed = new URL(process.env.CLOUDINARY_URL);
-        cloudinaryApiKey = parsed.username;
-        cloudinaryApiSecret = parsed.password;
-      } catch {
-        // ignore
-      }
-    }
-
-    if (!cloudinaryCloudName || !cloudinaryApiKey || !cloudinaryApiSecret) {
-      return false;
-    }
-
-    try {
-      // Extract public_id from https://res.cloudinary.com/<cloud>/image/upload/v12345/learnix/quiz-images/abc.png
-      const parsed = new URL(trimmed);
-      const uploadIdx = parsed.pathname.indexOf("/upload/");
-      if (uploadIdx === -1) return false;
-      let afterUpload = parsed.pathname.slice(uploadIdx + "/upload/".length);
-      afterUpload = afterUpload.replace(/^v\d+\//, "");
-      const publicId = afterUpload.replace(/\.[^/.]+$/, "");
-      if (!publicId) return false;
-
-      const timestamp = Math.floor(Date.now() / 1000);
-      const paramsToSign = `public_id=${publicId}&timestamp=${timestamp}${cloudinaryApiSecret}`;
-      const signature = crypto.createHash("sha1").update(paramsToSign).digest("hex");
-
-      const formData = new FormData();
-      formData.append("public_id", publicId);
-      formData.append("api_key", cloudinaryApiKey);
-      formData.append("timestamp", String(timestamp));
-      formData.append("signature", signature);
-
-      const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/image/destroy`,
-        { method: "POST", body: formData }
-      );
-      return res.ok;
-    } catch {
-      return false;
-    }
+    const parsed = parseCloudinaryUrl(trimmed);
+    if (!parsed) return false;
+    return deleteCloudinaryAsset(parsed.publicId, parsed.resourceType);
   }
 
   // 3. Supabase Storage public URL

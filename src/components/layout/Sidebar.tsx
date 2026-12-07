@@ -26,8 +26,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { Role } from "@/types";
-import type { NavIcon } from "@/lib/navigation";
+import type { NavIcon, Workspace } from "@/lib/navigation";
+import { WALI_KELAS_NAV } from "@/lib/navigation";
 import { ROLE_NAV } from "@/lib/roles";
+import { WorkspaceSwitchButton } from "@/components/workspace/WorkspaceSwitchButton";
 
 const iconMap: Record<
   NavIcon,
@@ -60,10 +62,22 @@ type SidebarProps = {
   role: Role;
   pathname: string;
   onNavigate?: () => void;
+  /** Current workspace context. Defaults to the regular role workspace. */
+  workspace?: Workspace;
+  /** Only true for Guru accounts with an active Wali Kelas assignment (server-verified). */
+  canSwitchWorkspace?: boolean;
 };
 
-export function Sidebar({ role, pathname, onNavigate }: SidebarProps) {
-  const items = ROLE_NAV[role];
+export function Sidebar({
+  role,
+  pathname,
+  onNavigate,
+  workspace = "guru",
+  canSwitchWorkspace = false,
+}: SidebarProps) {
+  const inWali = role === "guru" && workspace === "wali-kelas";
+  const items = inWali ? WALI_KELAS_NAV : ROLE_NAV[role];
+  const rootHref = inWali ? items[0].href : `/${role}`;
   const router = useRouter();
 
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(() => {
@@ -184,7 +198,7 @@ export function Sidebar({ role, pathname, onNavigate }: SidebarProps) {
 
           const active =
             pathname === item.href ||
-            (item.href !== `/${role}` && pathname.startsWith(item.href));
+            (item.href !== rootHref && pathname.startsWith(item.href));
 
           return (
             <Link
@@ -209,7 +223,7 @@ export function Sidebar({ role, pathname, onNavigate }: SidebarProps) {
       </nav>
 
       <div className="border-t border-white/15 p-3 space-y-1.5 bg-[var(--sidebar-dark)]/40">
-        {role === "guru" && (
+        {role === "guru" && !inWali && (
           <Link
             href="/guru/classes/new"
             onClick={onNavigate}
@@ -219,7 +233,7 @@ export function Sidebar({ role, pathname, onNavigate }: SidebarProps) {
             <span>Buat Kelas Baru</span>
           </Link>
         )}
-        {role === "guru" && (
+        {role === "guru" && !inWali && (
           <button
             type="button"
             onClick={() => alert("Pusat Bantuan Learnix: Silakan hubungi admin sekolah di admin@learnix.sch.id atau telepon (021) 888-9999")}
@@ -228,6 +242,9 @@ export function Sidebar({ role, pathname, onNavigate }: SidebarProps) {
             <HelpCircle className="size-4 text-blue-200" />
             Bantuan
           </button>
+        )}
+        {role === "guru" && canSwitchWorkspace && (
+          <WorkspaceSwitchButton current={inWali ? "wali-kelas" : "guru"} />
         )}
         <div>
           <button

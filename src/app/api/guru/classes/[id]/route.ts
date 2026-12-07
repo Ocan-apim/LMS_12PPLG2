@@ -29,6 +29,7 @@ import {
   getActiveAcademicYearString,
   isCourseClassArchived,
 } from "@/lib/teacher-subject-assignments";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -38,7 +39,6 @@ export async function GET(_req: Request, context: RouteContext) {
   const { session, error } = await requireRole([
     "guru",
     "admin",
-    "kurikulum",
     "kepsek",
   ]);
   if (error || !session) return error;
@@ -818,6 +818,22 @@ export async function DELETE(req: Request, context: RouteContext) {
       existingClass.archivedAt = now;
       existingClass.archivedBy = new mongoose.Types.ObjectId(session.id);
       await existingClass.save();
+
+      await recordTeacherActivity({
+        teacherId: session.role === "guru" ? session.id : existingClass.teacherId,
+        teacherName: session.role === "guru" ? session.name : undefined,
+        activityType: "archive_class",
+        recordType: "course_class",
+        recordId: existingClass._id,
+        recordTitle: existingClass.name,
+        courseClassId: existingClass._id,
+        courseClassName: existingClass.name,
+        subjectId: existingClass.subjectId || undefined,
+        rombelId: existingClass.classRombelId || undefined,
+        academicYear: existingClass.academicYear || "",
+        description: `Mengarsipkan kelas "${existingClass.name}"`,
+        metadata: { archivedByRole: session.role },
+      });
 
       return NextResponse.json({
         success: true,

@@ -8,6 +8,8 @@ import { AccountActivationModal } from "@/components/auth/AccountActivationModal
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopNav } from "@/components/layout/TopNav";
 import { QuizLockProvider, useQuizLock } from "@/components/quiz/QuizLockContext";
+import { useWorkspaceReady } from "@/components/workspace/WorkspaceTransitionProvider";
+import type { Workspace } from "@/lib/navigation";
 
 function checkRequiresActivation(user?: SessionUser | null): boolean {
   if (!user || (user.role !== "guru" && user.role !== "kurikulum")) {
@@ -20,6 +22,10 @@ type RoleShellProps = {
   role: Role;
   user: SessionUser;
   requiresActivation?: boolean;
+  /** Workspace context for Guru accounts (default: regular Guru workspace). */
+  workspace?: Workspace;
+  /** Server-verified: Guru has an active Wali Kelas assignment. */
+  canSwitchWorkspace?: boolean;
   children: ReactNode;
 };
 
@@ -35,8 +41,11 @@ function RoleShellInner({
   role,
   user,
   requiresActivation,
+  workspace = "guru",
+  canSwitchWorkspace = false,
   children,
 }: RoleShellProps) {
+  useWorkspaceReady(workspace);
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -84,7 +93,12 @@ function RoleShellInner({
         }`}
         aria-hidden={isPendingActivation}
       >
-        <Sidebar role={role} pathname={pathname} />
+        <Sidebar
+          role={role}
+          pathname={pathname}
+          workspace={workspace}
+          canSwitchWorkspace={canSwitchWorkspace && !isPendingActivation}
+        />
       </div>
 
       {sidebarOpen && !isPendingActivation ? (
@@ -99,6 +113,8 @@ function RoleShellInner({
             <Sidebar
               role={role}
               pathname={pathname}
+              workspace={workspace}
+              canSwitchWorkspace={canSwitchWorkspace && !isPendingActivation}
               onNavigate={() => setSidebarOpen(false)}
             />
           </div>
@@ -116,7 +132,11 @@ function RoleShellInner({
         >
           <TopNav
             userName={currentUser.name}
-            roleLabel={ROLE_LABELS[role]}
+            roleLabel={
+              workspace === "wali-kelas"
+                ? `${ROLE_LABELS[role]} • Wali Kelas`
+                : ROLE_LABELS[role]
+            }
             role={role}
             onMenuClick={() => {
               if (!isPendingActivation) setSidebarOpen(true);

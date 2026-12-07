@@ -341,7 +341,7 @@ export function KurikulumDashboard() {
         {/* Card Header & Filters */}
         <div className="p-4 sm:p-6 border-b border-slate-200/90 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg font-bold text-slate-900">
                 Aktivitas Guru Terbaru
               </h2>
@@ -350,6 +350,13 @@ export function KurikulumDashboard() {
                   {filteredActivities.length}
                 </span>
               )}
+              <Link
+                href="/kurikulum/teacher-activities"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+              >
+                Lihat Semua Riwayat
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
               Log aktivitas pembelajaran, materi, tugas, dan kuis yang dibuat guru secara real-time.

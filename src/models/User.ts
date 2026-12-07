@@ -12,6 +12,7 @@ export interface IUser {
   gender?: "Laki-laki" | "Perempuan";
   birthPlace?: string;
   birthDate?: Date;
+  address?: string;
   grade?: string;
   departmentId?: mongoose.Types.ObjectId;
   classId?: mongoose.Types.ObjectId;
@@ -84,6 +85,7 @@ const UserSchema = new Schema<IUser>(
     gender: { type: String, enum: ["Laki-laki", "Perempuan"] },
     birthPlace: { type: String, trim: true },
     birthDate: { type: Date },
+    address: { type: String, trim: true },
     grade: { type: String, enum: ["10", "11", "12"] },
     departmentId: { type: Schema.Types.ObjectId, ref: "Department" },
     classId: { type: Schema.Types.ObjectId, ref: "Class" },

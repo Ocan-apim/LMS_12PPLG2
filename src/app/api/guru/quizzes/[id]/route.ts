@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { Quiz, CourseClass } from "@/models";
+import { Quiz, CourseClass, MediaAsset } from "@/models";
 import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
 import { deleteStoredFile } from "@/lib/storage";
+import { recordTeacherActivity } from "@/lib/teacher-activity-log";
 
 const MAX_QUIZ_DURATION_MINUTES = 300;
 const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
@@ -16,7 +17,7 @@ type RouteContext = {
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { session, error } = await requireRole(["guru", "admin", "kurikulum", "kepsek"]);
+  const { session, error } = await requireRole(["guru", "admin", "kepsek"]);
   if (error || !session) return error;
 
   try {
@@ -225,10 +226,26 @@ export async function PUT(req: Request, context: RouteContext) {
             .select("_id")
             .lean();
           if (!stillReferenced) {
-            await deleteStoredFile(oldUrl);
+            const deleted = await deleteStoredFile(oldUrl);
+            if (deleted) {
+              await MediaAsset.deleteMany({ secureUrl: oldUrl }).catch(() => {});
+            }
           }
         }
       }
+    }
+
+    if (updated) {
+      await recordTeacherActivity({
+        teacherId: session.id,
+        teacherName: session.name,
+        activityType: "update_quiz",
+        recordType: "quiz",
+        recordId: updated._id,
+        recordTitle: updated.title,
+        courseClassId: updated.courseClassId?._id || updated.courseClassId || existingQuiz.courseClassId,
+        description: `Memperbarui kuis "${updated.title}"`,
+      });
     }
 
     return NextResponse.json({ success: true, data: updated });

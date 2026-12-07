@@ -17,6 +17,8 @@ import {
   KeyRound,
   CheckCircle2,
   AlertCircle,
+  Download,
+  Upload,
 } from "lucide-react";
 import { Button, Spinner } from "@/components/ui";
 
@@ -127,6 +129,33 @@ export default function AdminTeachersPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await fetch("/api/admin/teachers/export", {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.message || "Gagal mengekspor data guru");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Data_Guru.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal mengekspor data guru");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // Edit modal
   const [editingTeacher, setEditingTeacher] = useState<TeacherItem | null>(null);
@@ -378,13 +407,31 @@ export default function AdminTeachersPage() {
             Kelola data akun dan profil seluruh tenaga pendidik di sistem.
           </p>
         </div>
-        <Link
-          href="/admin/teachers/new"
-          className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition shadow-xs"
-        >
-          <Plus className="size-4" />
-          Tambah Guru
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-xs disabled:opacity-50"
+          >
+            <Download className="size-4 text-slate-500" />
+            {exporting ? "Mengekspor..." : "Ekspor Excel"}
+          </button>
+          <Link
+            href="/admin/teachers/import"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-xs"
+          >
+            <Upload className="size-4 text-slate-500" />
+            Impor Guru
+          </Link>
+          <Link
+            href="/admin/teachers/new"
+            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition shadow-xs"
+          >
+            <Plus className="size-4" />
+            Tambah Guru
+          </Link>
+        </div>
       </div>
 
       {actionNotice && (

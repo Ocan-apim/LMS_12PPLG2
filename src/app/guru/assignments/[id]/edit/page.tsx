@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { uploadMediaFile } from "@/lib/media-upload";
 import Link from "next/link";
 import {
   Calendar,
@@ -92,31 +93,24 @@ export default function EditTugasPage({
     setUploadingFile(true);
     try {
       for (const file of Array.from(files)) {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("entityType", "assignment");
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: formData,
+        const uploaded = await uploadMediaFile({
+          file,
+          category: "assignments",
+          entityId: id,
         });
-        const json = await res.json();
-        if (json.success && json.data) {
-          setAttachments((prev) => [
-            ...prev,
-            {
-              name: json.data.name,
-              url: json.data.url,
-              type: json.data.type,
-              size: json.data.size,
-            },
-          ]);
-        } else {
-          alert(json.message || "Gagal mengunggah file");
-        }
+        setAttachments((prev) => [
+          ...prev,
+          {
+            name: uploaded.name,
+            url: uploaded.url,
+            type: uploaded.type,
+            size: uploaded.size,
+          },
+        ]);
       }
     } catch (err) {
       console.error("Gagal mengunggah file:", err);
-      alert("Terjadi kesalahan saat mengunggah file");
+      alert(err instanceof Error ? err.message : "Terjadi kesalahan saat mengunggah file");
     } finally {
       setUploadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
