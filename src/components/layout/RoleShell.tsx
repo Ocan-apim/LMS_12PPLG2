@@ -66,42 +66,34 @@ function RoleShellInner({
     router.refresh();
   }
 
-  if (examFocusMode) {
-    return (
-      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--foreground)] transition-colors duration-200">
-        <main className="min-h-screen w-full p-4 md:p-6">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
-        </main>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-screen bg-[var(--app-bg)] text-[var(--foreground)] transition-colors duration-200">
-      {isPendingActivation && (
+      {!examFocusMode && isPendingActivation && (
         <AccountActivationModal
           user={currentUser}
           onActivated={handleActivated}
         />
       )}
 
-      <div
-        className={`hidden lg:fixed lg:inset-y-0 lg:flex ${
-          isPendingActivation
-            ? "pointer-events-none select-none opacity-50 blur-[1px]"
-            : ""
-        }`}
-        aria-hidden={isPendingActivation}
-      >
-        <Sidebar
-          role={role}
-          pathname={pathname}
-          workspace={workspace}
-          canSwitchWorkspace={canSwitchWorkspace && !isPendingActivation}
-        />
-      </div>
+      {!examFocusMode && (
+        <div
+          className={`hidden lg:fixed lg:inset-y-0 lg:flex ${
+            isPendingActivation
+              ? "pointer-events-none select-none opacity-50 blur-[1px]"
+              : ""
+          }`}
+          aria-hidden={isPendingActivation}
+        >
+          <Sidebar
+            role={role}
+            pathname={pathname}
+            workspace={workspace}
+            canSwitchWorkspace={canSwitchWorkspace && !isPendingActivation}
+          />
+        </div>
+      )}
 
-      {sidebarOpen && !isPendingActivation ? (
+      {!examFocusMode && sidebarOpen && !isPendingActivation ? (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
             type="button"
@@ -121,30 +113,40 @@ function RoleShellInner({
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[220px]">
-        <div
-          className={
-            isPendingActivation
-              ? "pointer-events-none select-none opacity-50 blur-[1px]"
-              : ""
-          }
-          aria-hidden={isPendingActivation}
-        >
-          <TopNav
-            userName={currentUser.name}
-            roleLabel={
-              workspace === "wali-kelas"
-                ? `${ROLE_LABELS[role]} • Wali Kelas`
-                : ROLE_LABELS[role]
+      <div
+        className={`flex min-w-0 flex-1 flex-col ${
+          examFocusMode ? "" : "lg:pl-[220px]"
+        }`}
+      >
+        {!examFocusMode && (
+          <div
+            className={
+              isPendingActivation
+                ? "pointer-events-none select-none opacity-50 blur-[1px]"
+                : ""
             }
-            role={role}
-            onMenuClick={() => {
-              if (!isPendingActivation) setSidebarOpen(true);
-            }}
-          />
-        </div>
+            aria-hidden={isPendingActivation}
+          >
+            <TopNav
+              userName={currentUser.name}
+              roleLabel={
+                workspace === "wali-kelas"
+                  ? `${ROLE_LABELS[role]} • Wali Kelas`
+                  : ROLE_LABELS[role]
+              }
+              role={role}
+              onMenuClick={() => {
+                if (!isPendingActivation) setSidebarOpen(true);
+              }}
+            />
+          </div>
+        )}
         <main className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col justify-between">
-          <div className="mx-auto w-full max-w-7xl">
+          <div
+            className={`mx-auto w-full ${
+              examFocusMode ? "max-w-6xl" : "max-w-7xl"
+            }`}
+          >
             {isPendingActivation ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-400">
                 Menunggu penyelesaian aktivasi akun...
@@ -153,20 +155,22 @@ function RoleShellInner({
               children
             )}
           </div>
-          <footer className="mx-auto w-full max-w-7xl mt-12 pt-6 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-3 pb-6">
-            <p>© 2026 Learnix LMS. All rights reserved.</p>
-            <div className="flex items-center gap-6">
-              <a href="#" className="hover:text-slate-600 transition">
-                Privacy Policy
-              </a>
-              <a href="#" className="hover:text-slate-600 transition">
-                Terms of Service
-              </a>
-              <a href="#" className="hover:text-slate-600 transition">
-                Contact Support
-              </a>
-            </div>
-          </footer>
+          {!examFocusMode && (
+            <footer className="mx-auto w-full max-w-7xl mt-12 pt-6 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-3 pb-6">
+              <p>© 2026 Learnix LMS. All rights reserved.</p>
+              <div className="flex items-center gap-6">
+                <a href="#" className="hover:text-slate-600 transition">
+                  Privacy Policy
+                </a>
+                <a href="#" className="hover:text-slate-600 transition">
+                  Terms of Service
+                </a>
+                <a href="#" className="hover:text-slate-600 transition">
+                  Contact Support
+                </a>
+              </div>
+            </footer>
+          )}
         </main>
       </div>
     </div>

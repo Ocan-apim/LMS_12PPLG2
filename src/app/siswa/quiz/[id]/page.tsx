@@ -177,6 +177,7 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
   const blurCheckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingWarningRef = useRef<{ count: number; max: number; reasonText: string } | null>(null);
   const viewModeRef = useRef<"intro" | "taking" | "result">("intro");
+  const startingRef = useRef<boolean>(false);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -544,7 +545,9 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
     ) => {
       if (viewModeRef.current !== "taking" || isTerminatingRef.current) return;
       const now = Date.now();
-      if (now < examGraceUntilRef.current) return;
+      // Grace period only suppresses transient blur/visibility events during fullscreen entry,
+      // never an explicit fullscreen exit after fullscreen was already active.
+      if (type !== "fullscreen_exit" && now < examGraceUntilRef.current) return;
       if (isDepartedRef.current) return;
       if (now - lastViolationClientTsRef.current < 2500) return;
 
@@ -604,6 +607,10 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
   // Register visibility, focus/blur, fullscreen, beforeunload, and back-button guards in exam mode
   useEffect(() => {
     if (viewMode !== "taking") return;
+
+    if (document.fullscreenElement) {
+      wasFullscreenRef.current = true;
+    }
 
     const handleReturnToQuiz = () => {
       if (blurCheckTimeoutRef.current) {
@@ -717,6 +724,8 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
 
   // Start Quiz via POST /api/siswa/quiz/[id]/start
   const handleStartQuiz = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
     try {
       setLoading(true);
       setSubmitErrorBanner(null);
@@ -780,6 +789,7 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
         err instanceof Error ? err.message : "Terjadi kesalahan saat memulai kuis"
       );
     } finally {
+      startingRef.current = false;
       setLoading(false);
     }
   };
@@ -1168,6 +1178,24 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
       )}
 
       {/* 2. STAGE: DEDICATED LOCKED QUIZ EXAM INTERFACE */}
+      {viewMode === "taking" && !currentQuestion && (
+        <div className="mx-auto flex min-h-[420px] max-w-xl flex-col items-center justify-center gap-4 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <AlertCircle className="size-10 text-amber-600" />
+          <h2 className="text-lg font-bold text-slate-900">Soal Kuis Tidak Tersedia</h2>
+          <p className="text-xs text-slate-600">
+            Data soal belum termuat dengan lengkap. Klik muat ulang untuk menyinkronkan sesi kuis Anda tanpa mereset waktu atau jawaban.
+          </p>
+          <button
+            type="button"
+            onClick={fetchQuiz}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#674ce7] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#563cd6] cursor-pointer"
+          >
+            <RefreshCw className="size-4" />
+            Muat Ulang Sesi Kuis
+          </button>
+        </div>
+      )}
+
       {viewMode === "taking" && currentQuestion && (
         <div className="mx-auto max-w-5xl space-y-5">
           {/* Exam Focus Top Bar */}
@@ -1598,6 +1626,9 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
                 onClick={() => {
                   warningDialogRef.current?.close();
                   setWarningModalInfo(null);
+                  if (!document.fullscreenElement) {
+                    void handleEnterFullscreen();
+                  }
                 }}
                 className="w-full rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-700 cursor-pointer"
               >
