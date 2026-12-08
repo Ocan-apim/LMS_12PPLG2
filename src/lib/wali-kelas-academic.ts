@@ -245,9 +245,6 @@ function matchesPeriodFilter(
   ) {
     return false;
   }
-  if (semesterFilter !== "all" && parsed.semester === null) {
-    return false;
-  }
   return true;
 }
 
@@ -632,6 +629,7 @@ export async function getWaliKelasAcademicDataset(
       .select(
         "studentId courseClassId assignmentId quizId status score rawScore maxRawScore normalizedScore provisionalScore gradingStatus attemptStatus quizAnswers feedback submittedAt gradedAt createdAt"
       )
+      .sort({ createdAt: 1, updatedAt: 1 })
       .lean()) as unknown as LeanSubmissionDoc[];
   }
 
@@ -704,16 +702,27 @@ export async function getWaliKelasAcademicDataset(
   const subByAssignKey = new Map<string, LeanSubmissionDoc>();
   const subByQuizKey = new Map<string, LeanSubmissionDoc>();
 
+  const isSubmissionNonDraft = (sub: LeanSubmissionDoc) =>
+    sub.status !== "assigned" && sub.attemptStatus !== "in_progress";
+
   for (const sub of submissionsRaw) {
     const studentId = String(sub.studentId || "");
     if (!enrolledStudentIdSet.has(studentId)) continue;
     if (sub.assignmentId) {
       const aDoc = assignMap.get(String(sub.assignmentId));
       if (aDoc?.isArchived) continue;
-      subByAssignKey.set(`${studentId}|assign:${String(sub.assignmentId)}`, sub);
+      const key = `${studentId}|assign:${String(sub.assignmentId)}`;
+      const existing = subByAssignKey.get(key);
+      if (!existing || !isSubmissionNonDraft(existing) || isSubmissionNonDraft(sub)) {
+        subByAssignKey.set(key, sub);
+      }
     }
     if (sub.quizId) {
-      subByQuizKey.set(`${studentId}|quiz:${String(sub.quizId)}`, sub);
+      const key = `${studentId}|quiz:${String(sub.quizId)}`;
+      const existing = subByQuizKey.get(key);
+      if (!existing || !isSubmissionNonDraft(existing) || isSubmissionNonDraft(sub)) {
+        subByQuizKey.set(key, sub);
+      }
     }
   }
 
