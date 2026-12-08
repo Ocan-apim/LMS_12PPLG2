@@ -190,9 +190,13 @@ export function buildTeacherImportTemplateWorkbook(params: {
     params.subjects[2]?.name ||
     exampleSub1;
 
+  const canonicalRombels = params.rombels.filter((r) =>
+    WALI_KELAS_FORMAT_REGEX.test(String(r.name || "").trim())
+  );
+
   const exampleRombel =
-    params.rombels.find((r) => !r.homeroomTeacherName)?.name ||
-    params.rombels[0]?.name ||
+    canonicalRombels.find((r) => !r.homeroomTeacherName)?.name ||
+    canonicalRombels[0]?.name ||
     "XI PPLG 2";
 
   const templateData = [
@@ -250,13 +254,13 @@ export function buildTeacherImportTemplateWorkbook(params: {
   const wsInstructions = XLSX.utils.aoa_to_sheet(instructionRows);
   wsInstructions["!cols"] = [{ wch: 26 }, { wch: 12 }, { wch: 88 }];
 
-  const maxRefLen = Math.max(params.subjects.length, params.rombels.length, 1);
+  const maxRefLen = Math.max(params.subjects.length, canonicalRombels.length, 1);
   const refRows: string[][] = [
     ["Mata Pelajaran Terdaftar", "Kode Mapel", "Kategori", "Rombel Aktif", "Status Wali Kelas"],
   ];
   for (let i = 0; i < maxRefLen; i++) {
     const sub = params.subjects[i];
-    const rombel = params.rombels[i];
+    const rombel = canonicalRombels[i];
     refRows.push([
       sub?.name || "",
       sub?.code || "",

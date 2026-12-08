@@ -86,4 +86,7 @@ const QuizSchema = new Schema<IQuiz>(
   { timestamps: true }
 );
 
+QuizSchema.index({ courseClassId: 1, isPublished: 1, dueDate: 1 });
+QuizSchema.index({ teacherId: 1, createdAt: -1 });
+
 export const Quiz = models.Quiz || model<IQuiz>("Quiz", QuizSchema);

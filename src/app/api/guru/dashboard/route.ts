@@ -29,20 +29,23 @@ export async function GET() {
       await Promise.all(rombelIds.map((rid) => syncRombelStudents(rid)));
     }
 
-    // 1. Classes created by teacher
-    const classes = await CourseClass.find({
-      teacherId: session.id,
-      isActive: true,
-    })
-      .populate({
-        path: "classRombelId",
-        select: "name grade homeroomTeacherId",
-        populate: { path: "homeroomTeacherId", select: "name" },
+    // 1 & 2. Classes created by teacher and their assignments (independent queries)
+    const [classes, assignments] = await Promise.all([
+      CourseClass.find({
+        teacherId: session.id,
+        isActive: true,
       })
-      .select(
-        "_id name code enrollmentMethod studentIds classRombelId bannerColor"
-      )
-      .lean();
+        .populate({
+          path: "classRombelId",
+          select: "name grade homeroomTeacherId",
+          populate: { path: "homeroomTeacherId", select: "name" },
+        })
+        .select(
+          "_id name code enrollmentMethod studentIds classRombelId bannerColor"
+        )
+        .lean(),
+      Assignment.find({ teacherId: session.id }).select("_id").lean(),
+    ]);
 
     const activeClasses = classes.map((c) => {
       const rombel = c.classRombelId as {
@@ -66,8 +69,6 @@ export async function GET() {
       };
     });
 
-    // 2. Assignments
-    const assignments = await Assignment.find({ teacherId: session.id }).select("_id");
     const assignmentIds = assignments.map((a) => a._id);
 
     // 3. Submissions statistics

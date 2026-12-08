@@ -111,71 +111,12 @@ export async function GET(_req: Request, context: RouteContext) {
       );
     }
 
-    // Fetch assignments for this course class (if archived class, include all historical assignments)
+    // Fetch assignments, posts, materials, quizzes, and active rombel students concurrently
     const assignmentQuery: Record<string, unknown> = {
       courseClassId: id,
       title: { $not: /forum[\s_-]*diskusi/i },
       ...(isArchived ? {} : { isArchived: { $ne: true } }),
     };
-
-    const assignments = await Assignment.find(assignmentQuery)
-      .sort({ createdAt: -1 })
-      .lean();
-
-    // Enrich assignments with submission stats
-    const totalStudents = Array.isArray(courseClass.studentIds)
-      ? courseClass.studentIds.length
-      : 0;
-
-    const enrichedAssignments = await Promise.all(
-      assignments.map(async (asg) => {
-        const submissions = await Submission.find({ assignmentId: asg._id })
-          .select("status score")
-          .lean();
-
-        const submittedCount = submissions.length;
-        const gradedCount = submissions.filter(
-          (s) => s.status === "graded"
-        ).length;
-
-        return {
-          ...asg,
-          totalStudents,
-          submittedCount,
-          gradedCount,
-        };
-      })
-    );
-
-    // Fetch posts / stream items
-    const posts = await ClassPost.find({ courseClassId: id })
-      .populate("teacherId", "name degree")
-      .sort({ isPinned: -1, createdAt: -1 })
-      .lean();
-
-    // Fetch materials
-    const materials = await Material.find({ courseClassId: id })
-      .sort({ createdAt: -1 })
-      .lean();
-
-    // Fetch quizzes (Ulangan Harian) for this courseClass
-    const quizzes = await Quiz.find({ courseClassId: id })
-      .sort({ createdAt: -1 })
-      .lean();
-
-    const enrichedQuizzes = await Promise.all(
-      quizzes.map(async (q) => {
-        const submissions = await Submission.find({ quizId: q._id })
-          .select("status score")
-          .lean();
-
-        return {
-          ...q,
-          totalStudents,
-          submittedCount: submissions.length,
-        };
-      })
-    );
 
     const effectiveMethod =
       (courseClass as any).enrollmentMethod ||
@@ -185,9 +126,59 @@ export async function GET(_req: Request, context: RouteContext) {
     const rombelIdStr = rombelObj ? String(rombelObj._id || rombelObj) : null;
     const rombelNameStr = rombelObj?.name || "-";
 
-    const activeRombelStudents = rombelIdStr
-      ? await getActiveStudentsForRombelDetailed(rombelIdStr, rombelNameStr)
-      : [];
+    const [assignments, posts, materials, quizzes, activeRombelStudents] =
+      await Promise.all([
+        Assignment.find(assignmentQuery).sort({ createdAt: -1 }).lean(),
+        ClassPost.find({ courseClassId: id })
+          .populate("teacherId", "name degree")
+          .sort({ isPinned: -1, createdAt: -1 })
+          .lean(),
+        Material.find({ courseClassId: id }).sort({ createdAt: -1 }).lean(),
+        Quiz.find({ courseClassId: id }).sort({ createdAt: -1 }).lean(),
+        rombelIdStr
+          ? getActiveStudentsForRombelDetailed(rombelIdStr, rombelNameStr)
+          : Promise.resolve([]),
+      ]);
+
+    const totalStudents = Array.isArray(courseClass.studentIds)
+      ? courseClass.studentIds.length
+      : 0;
+
+    // Enrich assignments and quizzes with submission stats concurrently
+    const [enrichedAssignments, enrichedQuizzes] = await Promise.all([
+      Promise.all(
+        assignments.map(async (asg) => {
+          const submissions = await Submission.find({ assignmentId: asg._id })
+            .select("status score")
+            .lean();
+
+          const submittedCount = submissions.length;
+          const gradedCount = submissions.filter(
+            (s) => s.status === "graded"
+          ).length;
+
+          return {
+            ...asg,
+            totalStudents,
+            submittedCount,
+            gradedCount,
+          };
+        })
+      ),
+      Promise.all(
+        quizzes.map(async (q) => {
+          const submissions = await Submission.find({ quizId: q._id })
+            .select("status score")
+            .lean();
+
+          return {
+            ...q,
+            totalStudents,
+            submittedCount: submissions.length,
+          };
+        })
+      ),
+    ]);
     const enrollmentMonitoring = calculateCourseEnrollmentCompleteness(
       courseClass,
       activeRombelStudents,

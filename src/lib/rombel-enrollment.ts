@@ -289,22 +289,49 @@ export async function syncSingleStudentRombelEnrollment(
   const studentObjId = new mongoose.Types.ObjectId(String(studentId));
   const rombelObjId = new mongoose.Types.ObjectId(String(rombelId));
 
-  await Promise.all([
-    ClassModel.findByIdAndUpdate(rombelObjId, {
-      $addToSet: { studentIds: studentObjId },
-    }),
-    CourseClass.updateMany(
-      {
-        isActive: true,
-        enrollmentMethod: "rombel",
-        $or: [
-          { classRombelId: rombelObjId },
-          { assignedRombelIds: rombelObjId },
-        ],
-      },
-      {
-        $addToSet: { studentIds: studentObjId },
-      }
-    ),
+  // Read first: this runs on hot read paths (Siswa dashboard / courses), where the
+  // student is almost always already enrolled. Only write when enrollment is missing.
+  const [rombelHasStudent, courseClassesMissingStudent] = await Promise.all([
+    ClassModel.exists({ _id: rombelObjId, studentIds: studentObjId }),
+    CourseClass.find({
+      isActive: true,
+      enrollmentMethod: "rombel",
+      $or: [
+        { classRombelId: rombelObjId },
+        { assignedRombelIds: rombelObjId },
+      ],
+      studentIds: { $ne: studentObjId },
+    })
+      .select("_id")
+      .lean(),
   ]);
+
+  const writes: Promise<unknown>[] = [];
+
+  if (!rombelHasStudent) {
+    writes.push(
+      ClassModel.findByIdAndUpdate(rombelObjId, {
+        $addToSet: { studentIds: studentObjId },
+      })
+    );
+  }
+
+  if (courseClassesMissingStudent.length > 0) {
+    writes.push(
+      CourseClass.updateMany(
+        {
+          _id: { $in: courseClassesMissingStudent.map((c) => c._id) },
+          isActive: true,
+          enrollmentMethod: "rombel",
+        },
+        {
+          $addToSet: { studentIds: studentObjId },
+        }
+      )
+    );
+  }
+
+  if (writes.length > 0) {
+    await Promise.all(writes);
+  }
 }

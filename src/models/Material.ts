@@ -47,5 +47,7 @@ const MaterialSchema = new Schema<IMaterial>(
   { timestamps: true }
 );
 
+MaterialSchema.index({ courseClassId: 1, isPublished: 1, createdAt: -1 });
+
 export const Material =
   models.Material || model<IMaterial>("Material", MaterialSchema);

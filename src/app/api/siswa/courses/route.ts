@@ -58,17 +58,18 @@ export async function GET() {
     // Enrich each class with assignment counts and student's progress
     const enriched = await Promise.all(
       classes.map(async (c: any) => {
-        const totalAssignments = await Assignment.countDocuments({
-          courseClassId: c._id,
-          isArchived: { $ne: true },
-          isPublished: true,
-        });
-
-        const completedSubmissions = await Submission.countDocuments({
-          courseClassId: c._id,
-          studentId: session.id,
-          status: { $in: ["turned_in", "late", "graded"] },
-        });
+        const [totalAssignments, completedSubmissions] = await Promise.all([
+          Assignment.countDocuments({
+            courseClassId: c._id,
+            isArchived: { $ne: true },
+            isPublished: true,
+          }),
+          Submission.countDocuments({
+            courseClassId: c._id,
+            studentId: session.id,
+            status: { $in: ["turned_in", "late", "graded"] },
+          }),
+        ]);
 
         const progress =
           totalAssignments > 0

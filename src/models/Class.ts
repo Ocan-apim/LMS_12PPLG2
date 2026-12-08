@@ -29,5 +29,7 @@ const ClassSchema = new Schema<IClass>(
   { timestamps: true }
 );
 
+ClassSchema.index({ homeroomTeacherId: 1, isActive: 1 });
+
 export const ClassModel =
   models.Class || model<IClass>("Class", ClassSchema);

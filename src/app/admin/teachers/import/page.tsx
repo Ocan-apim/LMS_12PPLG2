@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import {
@@ -18,7 +18,112 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button, Spinner } from "@/components/ui";
-import type { TeacherImportValidationSummary } from "@/lib/admin-excel";
+import {
+  NIP_REGEX,
+  WALI_KELAS_FORMAT_REGEX,
+  normalizeNip,
+  normalizeTextKey,
+  type TeacherImportValidationSummary,
+} from "@/lib/admin-excel";
+
+type TeacherImportValidatedRow = TeacherImportValidationSummary["rows"][number];
+
+function revalidateTeacherRowsClient(
+  rows: TeacherImportValidatedRow[]
+): TeacherImportValidatedRow[] {
+  const namesByNip = new Map<string, Set<string>>();
+  const nipsByWaliKelas = new Map<string, Set<string>>();
+  const waliKelasByNip = new Map<string, Set<string>>();
+
+  for (const r of rows) {
+    const nipKey = normalizeTextKey(normalizeNip(r.nip));
+    const nameKey = normalizeTextKey(r.namaGuru);
+    const walasClean = String(r.waliKelas || "").trim().replace(/\s+/g, " ");
+    const walasKey = normalizeTextKey(walasClean);
+
+    if (nipKey && nameKey) {
+      if (!namesByNip.has(nipKey)) namesByNip.set(nipKey, new Set());
+      namesByNip.get(nipKey)!.add(nameKey);
+    }
+    if (walasKey && WALI_KELAS_FORMAT_REGEX.test(walasClean)) {
+      if (nipKey) {
+        if (!nipsByWaliKelas.has(walasKey)) nipsByWaliKelas.set(walasKey, new Set());
+        nipsByWaliKelas.get(walasKey)!.add(nipKey);
+        if (!waliKelasByNip.has(nipKey)) waliKelasByNip.set(nipKey, new Set());
+        waliKelasByNip.get(nipKey)!.add(walasKey);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const errors: string[] = [];
+    const fieldErrors: Partial<
+      Record<"namaGuru" | "nip" | "mataPelajaran" | "waliKelas", string>
+    > = {};
+
+    const namaGuru = String(row.namaGuru || "").trim().replace(/\s+/g, " ");
+    const nip = normalizeNip(row.nip);
+    const mataPelajaran = String(row.mataPelajaran || "").trim().replace(/\s+/g, " ");
+    const waliKelas = String(row.waliKelas || "").trim().replace(/\s+/g, " ");
+
+    if (!namaGuru) {
+      errors.push("Nama Guru wajib diisi.");
+      fieldErrors.namaGuru = "Wajib diisi";
+    }
+
+    if (!nip) {
+      errors.push("NIP wajib diisi.");
+      fieldErrors.nip = "Wajib diisi";
+    } else if (!NIP_REGEX.test(nip)) {
+      errors.push(
+        "Format NIP tidak valid (3–30 karakter huruf, angka, titik, spasi, atau tanda hubung)."
+      );
+      fieldErrors.nip = "Format tidak valid";
+    }
+
+    if (!mataPelajaran) {
+      errors.push("Mata Pelajaran wajib diisi.");
+      fieldErrors.mataPelajaran = "Wajib diisi";
+    }
+
+    if (waliKelas && !WALI_KELAS_FORMAT_REGEX.test(waliKelas)) {
+      errors.push(
+        `Format Wali Kelas "${waliKelas}" tidak valid. Gunakan format "Jenjang Jurusan Rombel" (contoh: XI PPLG 2).`
+      );
+      fieldErrors.waliKelas = "Format tidak valid";
+    }
+
+    const nipKey = normalizeTextKey(nip);
+    if (nipKey && (namesByNip.get(nipKey)?.size || 0) > 1) {
+      errors.push(
+        `NIP "${nip}" memiliki Nama Guru yang berbeda-beda dalam file.`
+      );
+      fieldErrors.namaGuru = fieldErrors.namaGuru || "Nama beda untuk NIP sama";
+    }
+
+    if (nipKey && (waliKelasByNip.get(nipKey)?.size || 0) > 1) {
+      errors.push(
+        `Satu guru (${nip}) tidak dapat ditugaskan ke lebih dari satu rombel Wali Kelas.`
+      );
+      fieldErrors.waliKelas = fieldErrors.waliKelas || "Lebih dari 1 rombel";
+    }
+
+    const walasKey = normalizeTextKey(waliKelas);
+    if (walasKey && (nipsByWaliKelas.get(walasKey)?.size || 0) > 1) {
+      errors.push(
+        `Konflik dalam file: Rombel "${waliKelas}" ditetapkan untuk lebih dari satu guru.`
+      );
+      fieldErrors.waliKelas = fieldErrors.waliKelas || "Konflik antar baris";
+    }
+
+    return {
+      ...row,
+      errors,
+      fieldErrors,
+      isValid: errors.length === 0,
+    };
+  });
+}
 
 export default function AdminImportTeachersPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -36,6 +141,87 @@ export default function AdminImportTeachersPage() {
     totalWaliKelasAssigned: number;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [revalidating, setRevalidating] = useState(false);
+  const [needsServerValidation, setNeedsServerValidation] = useState(false);
+  const revalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revalidateSeqRef = useRef(0);
+  const editSnapshotRef = useRef<string>("");
+
+  useEffect(() => {
+    return () => {
+      if (revalidateTimerRef.current) {
+        clearTimeout(revalidateTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function revalidateWithServer(rowsToValidate: TeacherImportValidatedRow[]) {
+    if (revalidateTimerRef.current) {
+      clearTimeout(revalidateTimerRef.current);
+      revalidateTimerRef.current = null;
+    }
+
+    const seq = ++revalidateSeqRef.current;
+    setRevalidating(true);
+    try {
+      const payloadRows = rowsToValidate.map((r) => ({
+        rowNumber: r.rowNumber,
+        namaGuru: r.namaGuru,
+        nip: r.nip,
+        mataPelajaran: r.mataPelajaran,
+        waliKelas: r.waliKelas,
+      }));
+      const res = await fetch("/api/admin/teachers/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows: payloadRows, mode: "validate" }),
+      });
+      const json = await res.json();
+      if (seq !== revalidateSeqRef.current) return;
+      if (res.ok && json.success && json.data) {
+        setValidation(json.data);
+        setNeedsServerValidation(false);
+      }
+    } catch {
+      // Keep client-side state if server validation request fails transiently
+    } finally {
+      if (seq === revalidateSeqRef.current) {
+        setRevalidating(false);
+      }
+    }
+  }
+
+  function handleCellChange(
+    rowNumber: number,
+    field: "namaGuru" | "nip" | "mataPelajaran" | "waliKelas",
+    value: string
+  ) {
+    setValidation((prev) => {
+      if (!prev) return prev;
+      const updatedRows = prev.rows.map((r) =>
+        r.rowNumber === rowNumber ? { ...r, [field]: value } : r
+      );
+      const clientValidated = revalidateTeacherRowsClient(updatedRows);
+      const validRows = clientValidated.filter((r) => r.isValid).length;
+      const invalidRows = clientValidated.length - validRows;
+
+      setNeedsServerValidation(true);
+      if (revalidateTimerRef.current) {
+        clearTimeout(revalidateTimerRef.current);
+      }
+      revalidateTimerRef.current = setTimeout(() => {
+        void revalidateWithServer(clientValidated);
+      }, 450);
+
+      return {
+        ...prev,
+        rows: clientValidated,
+        validRows,
+        invalidRows,
+        canCommit: false,
+      };
+    });
+  }
 
   async function handleDownloadTemplate() {
     setDownloadingTemplate(true);
@@ -160,6 +346,7 @@ export default function AdminImportTeachersPage() {
       }
 
       setValidation(json.data);
+      setNeedsServerValidation(false);
       setStep(2);
     } catch (err) {
       setErrorMsg(
@@ -449,8 +636,8 @@ export default function AdminImportTeachersPage() {
                   {validation.invalidRows} baris tidak valid.
                 </p>
                 <p className="mt-0.5 text-amber-800">
-                  Perbaiki kesalahan pada file Excel Anda lalu unggah ulang
-                  untuk mencegah data sebagian atau duplikat tersimpan.
+                  Klik sel yang ditandai merah pada tabel di bawah untuk langsung
+                  memperbaiki data, atau unggah ulang file Excel Anda.
                 </p>
               </div>
             </div>
@@ -565,10 +752,19 @@ export default function AdminImportTeachersPage() {
           {/* Row-level validation table */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
-              <div>
+              <div className="flex items-center gap-3">
                 <h2 className="text-sm font-bold text-slate-900">
                   Detail Validasi Per Baris ({displayedRows.length})
                 </h2>
+                {revalidating ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                    <Spinner size="sm" /> Memvalidasi...
+                  </span>
+                ) : (
+                  <span className="hidden text-[11px] text-slate-400 sm:inline">
+                    Klik sel untuk mengedit langsung
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -604,39 +800,155 @@ export default function AdminImportTeachersPage() {
                       <td className="px-4 py-3 font-mono text-slate-500">
                         #{r.rowNumber}
                       </td>
-                      <td
-                        className={`px-4 py-3 font-semibold ${
-                          r.fieldErrors.namaGuru
-                            ? "text-rose-700"
-                            : "text-slate-900"
-                        }`}
-                      >
-                        {r.namaGuru || "—"}
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          value={r.namaGuru}
+                          placeholder={r.fieldErrors.namaGuru ? "Wajib diisi" : ""}
+                          title={r.fieldErrors.namaGuru || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(r.rowNumber, "namaGuru", e.target.value)
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(validation.rows);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "namaGuru",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[150px] rounded-md px-2 py-1 text-xs font-semibold transition ${
+                            r.fieldErrors.namaGuru
+                              ? "border border-rose-300 bg-rose-50/80 text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-900 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
                       </td>
-                      <td
-                        className={`px-4 py-3 font-mono ${
-                          r.fieldErrors.nip ? "text-rose-700" : "text-slate-700"
-                        }`}
-                      >
-                        {r.nip || "—"}
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          value={r.nip}
+                          placeholder={r.fieldErrors.nip ? "INVALID" : ""}
+                          title={r.fieldErrors.nip || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(r.rowNumber, "nip", e.target.value)
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(validation.rows);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "nip",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[120px] rounded-md px-2 py-1 text-xs font-mono transition ${
+                            r.fieldErrors.nip
+                              ? "border border-rose-300 bg-rose-50/80 font-semibold text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-700 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
                       </td>
-                      <td
-                        className={`px-4 py-3 ${
-                          r.fieldErrors.mataPelajaran
-                            ? "font-semibold text-rose-700"
-                            : "text-slate-800"
-                        }`}
-                      >
-                        {r.mataPelajaran || "—"}
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          value={r.mataPelajaran}
+                          placeholder={r.fieldErrors.mataPelajaran ? "INVALID" : ""}
+                          title={r.fieldErrors.mataPelajaran || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(
+                              r.rowNumber,
+                              "mataPelajaran",
+                              e.target.value
+                            )
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(validation.rows);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "mataPelajaran",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[140px] rounded-md px-2 py-1 text-xs transition ${
+                            r.fieldErrors.mataPelajaran
+                              ? "border border-rose-300 bg-rose-50/80 font-semibold text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
                       </td>
-                      <td
-                        className={`px-4 py-3 ${
-                          r.fieldErrors.waliKelas
-                            ? "font-semibold text-rose-700"
-                            : "text-slate-700"
-                        }`}
-                      >
-                        {r.waliKelas || "—"}
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          value={r.waliKelas}
+                          placeholder={
+                            r.fieldErrors.waliKelas ? "Contoh: XI PPLG 2" : "—"
+                          }
+                          title={r.fieldErrors.waliKelas || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(r.rowNumber, "waliKelas", e.target.value)
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(validation.rows);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "waliKelas",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[130px] rounded-md px-2 py-1 text-xs transition ${
+                            r.fieldErrors.waliKelas
+                              ? "border border-rose-300 bg-rose-50/80 font-semibold text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-700 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
                       </td>
                       <td className="px-4 py-3">
                         {r.isValid ? (
@@ -678,7 +990,12 @@ export default function AdminImportTeachersPage() {
             <Button
               type="button"
               onClick={handleConfirmCommit}
-              disabled={!validation.canCommit || loading}
+              disabled={
+                !validation.canCommit ||
+                loading ||
+                revalidating ||
+                needsServerValidation
+              }
               className="bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {loading

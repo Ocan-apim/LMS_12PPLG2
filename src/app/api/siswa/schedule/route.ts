@@ -65,7 +65,12 @@ export async function GET(_req: Request) {
   try {
     await connectDB();
 
-    const studentUser: any = await User.findById(session.id).select("classId").lean();
+    const [studentUser, rawPersonalEvents]: [any, any[]] = await Promise.all([
+      User.findById(session.id).select("classId").lean(),
+      StudentEvent.find({ studentId: session.id })
+        .sort({ startDate: 1, endDate: 1, createdAt: 1 })
+        .lean(),
+    ]);
     const studentRombelId = studentUser?.classId;
 
     // 1. Fetch active joined classes
@@ -89,13 +94,6 @@ export async function GET(_req: Request) {
     joinedClasses.forEach((c: any) => {
       classSubjectMap.set(String(c._id), c.subjectId?.name || c.name);
     });
-
-    // 2. Fetch student-created personal calendar events (strictly isolated by session.id)
-    const rawPersonalEvents: any[] = await StudentEvent.find({
-      studentId: session.id,
-    })
-      .sort({ startDate: 1, endDate: 1, createdAt: 1 })
-      .lean();
 
     const personalEvents = rawPersonalEvents.map((ev, idx) => ({
       _id: String(ev._id),
@@ -133,36 +131,36 @@ export async function GET(_req: Request) {
       });
     }
 
-    // 3. Fetch assignments with deadlines from these active classes
-    const assignments: any[] = await Assignment.find({
-      courseClassId: { $in: joinedClassIds },
-      isArchived: { $ne: true },
-      isPublished: true,
-      dueDate: { $exists: true, $ne: null },
-      title: { $not: /forum[\s_-]*diskusi/i },
-    })
-      .populate("courseClassId", "name bannerColor")
-      .populate("subjectId", "name code")
-      .populate("teacherId", "name")
-      .sort({ dueDate: 1 })
-      .lean();
+    // 3 & 4. Fetch assignments and quizzes with deadlines concurrently
+    const [assignments, standaloneQuizzes]: [any[], any[]] = await Promise.all([
+      Assignment.find({
+        courseClassId: { $in: joinedClassIds },
+        isArchived: { $ne: true },
+        isPublished: true,
+        dueDate: { $exists: true, $ne: null },
+        title: { $not: /forum[\s_-]*diskusi/i },
+      })
+        .populate("courseClassId", "name bannerColor")
+        .populate("subjectId", "name code")
+        .populate("teacherId", "name")
+        .sort({ dueDate: 1 })
+        .lean(),
+      Quiz.find({
+        courseClassId: { $in: joinedClassIds },
+        isPublished: true,
+        dueDate: { $exists: true, $ne: null },
+      })
+        .populate("courseClassId", "name bannerColor")
+        .populate("teacherId", "name")
+        .sort({ dueDate: 1 })
+        .lean(),
+    ]);
 
-    // 4. Fetch standalone quizzes with deadlines (deduplicated against Assignment.quizId)
     const linkedQuizIds = new Set(
       assignments
         .map((a) => (a.quizId ? String(a.quizId) : null))
         .filter(Boolean) as string[]
     );
-
-    const standaloneQuizzes: any[] = await Quiz.find({
-      courseClassId: { $in: joinedClassIds },
-      isPublished: true,
-      dueDate: { $exists: true, $ne: null },
-    })
-      .populate("courseClassId", "name bannerColor")
-      .populate("teacherId", "name")
-      .sort({ dueDate: 1 })
-      .lean();
 
     const unlinkedQuizzes = standaloneQuizzes.filter(
       (q) => !linkedQuizIds.has(String(q._id))

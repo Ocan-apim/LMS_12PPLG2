@@ -78,10 +78,12 @@ export async function GET() {
       classDisplayNameById.set(String(c._id), (c.subjectId as any)?.name || c.name);
     });
 
-    // 3. Fetch active published Assignments and Quizzes for student's classes
-    const allAssignments: any[] =
+    // 3. Fetch active published Assignments, Quizzes, and Materials for student's classes.
+    // These three queries only depend on joinedClassIds, so they run concurrently.
+    const [allAssignments, allQuizzes, dashboardMaterials]: [any[], any[], any[]] =
+      await Promise.all([
       joinedClassIds.length > 0
-        ? await Assignment.find({
+        ? Assignment.find({
             courseClassId: { $in: joinedClassIds },
             isArchived: { $ne: true },
             isPublished: true,
@@ -93,11 +95,9 @@ export async function GET() {
             .populate("quizId", "title durationSeconds questions totalPoints dueDate isPublished")
             .sort({ dueDate: 1, createdAt: -1 })
             .lean()
-        : [];
-
-    const allQuizzes: any[] =
+        : Promise.resolve([]),
       joinedClassIds.length > 0
-        ? await Quiz.find({
+        ? Quiz.find({
             courseClassId: { $in: joinedClassIds },
             isPublished: true,
           })
@@ -105,7 +105,18 @@ export async function GET() {
             .populate("teacherId", "name degree")
             .sort({ dueDate: 1, createdAt: -1 })
             .lean()
-        : [];
+        : Promise.resolve([]),
+      joinedClassIds.length > 0
+        ? Material.find({
+            courseClassId: { $in: joinedClassIds },
+            isPublished: true,
+          })
+            .populate("courseClassId", "name")
+            .select("title attachments courseClassId createdAt")
+            .limit(10)
+            .lean()
+        : Promise.resolve([]),
+    ]);
 
     // Deduplicate quizzes: track Quiz IDs already linked to an Assignment via quizId
     const linkedQuizIds = new Set<string>();
@@ -446,14 +457,7 @@ export async function GET() {
     });
 
     if (joinedClassIds.length > 0) {
-      const materials = await Material.find({
-        courseClassId: { $in: joinedClassIds },
-        isPublished: true,
-      })
-        .populate("courseClassId", "name")
-        .select("title attachments courseClassId createdAt")
-        .limit(10)
-        .lean();
+      const materials = dashboardMaterials;
 
       materials.forEach((m: any) => {
         if (Array.isArray(m.attachments)) {

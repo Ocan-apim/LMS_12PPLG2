@@ -53,5 +53,7 @@ const ClassPostSchema = new Schema<IClassPost>(
   { timestamps: true }
 );
 
+ClassPostSchema.index({ courseClassId: 1, createdAt: -1 });
+
 export const ClassPost =
   models.ClassPost || model<IClassPost>("ClassPost", ClassPostSchema);

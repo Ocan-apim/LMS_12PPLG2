@@ -2,7 +2,7 @@
 
 import { ArrowLeftRight, GraduationCap } from "lucide-react";
 import { GURU_HOME, WALI_KELAS_HOME, type Workspace } from "@/lib/navigation";
-import { useWorkspaceTransition } from "@/components/workspace/WorkspaceTransitionProvider";
+import { preloadGsap, useWorkspaceTransition } from "@/components/workspace/WorkspaceTransitionProvider";
 
 type Props = {
   /** The workspace the user is currently in. */
@@ -32,6 +32,8 @@ export function WorkspaceSwitchButton({ current }: Props) {
       disabled={isSwitching}
       aria-busy={isSwitching}
       aria-label={`${label}: ${description}`}
+      onPointerEnter={() => void preloadGsap().catch(() => {})}
+      onFocus={() => void preloadGsap().catch(() => {})}
       onClick={(e) => startWorkspaceSwitch({ button: e.currentTarget, href })}
       className="mb-1.5 flex min-h-12 w-full items-center gap-2.5 rounded-xl border border-white/30 bg-[#3B82F6] px-2.5 py-2 text-left text-white shadow-sm outline-none transition hover:bg-[#60A5FA] focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed"
     >

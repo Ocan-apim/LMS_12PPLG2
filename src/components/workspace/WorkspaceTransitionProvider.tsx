@@ -12,8 +12,26 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import gsap from "gsap";
 import { GURU_HOME, WALI_KELAS_HOME, type Workspace } from "@/lib/navigation";
+
+type Gsap = typeof import("gsap").default;
+
+let gsapPromise: Promise<Gsap> | null = null;
+
+/**
+ * GSAP is only needed for the Guru <-> Wali Kelas switch animation, so it is loaded
+ * on demand (and warmed up when the switch button is hovered/focused) instead of
+ * being part of the root layout bundle for every role.
+ */
+export function preloadGsap(): Promise<Gsap> {
+  if (!gsapPromise) {
+    gsapPromise = import("gsap").then((m) => m.default).catch((err) => {
+      gsapPromise = null;
+      throw err;
+    });
+  }
+  return gsapPromise;
+}
 
 /** Learnix blue palette — bottom (1) to top (4). */
 export const TRANSITION_COLORS = ["#60A5FA", "#3B82F6", "#2563EB", "#1E3A8A"] as const;
@@ -54,6 +72,7 @@ export function useWorkspaceReady(workspace: Workspace) {
 
 type SwitchSession = {
   id: number;
+  gsap: Gsap;
   href: string;
   targetWorkspace: Workspace;
   originX: number;
@@ -136,6 +155,7 @@ function TransitionOverlay({
   });
 
   useLayoutEffect(() => {
+    const gsap = data.gsap;
     const svg = svgRef.current;
     const proxy = proxyRef.current;
     const hole = holeRef.current;
@@ -390,7 +410,7 @@ export function WorkspaceTransitionProvider({ children }: { children: ReactNode 
         originButtonRef.current = button;
         clonedNodesRef.current = Array.from(button.childNodes).map((n) => n.cloneNode(true));
         router.prefetch(href);
-        setSession({
+        const snapshot = {
           id: Date.now(),
           href,
           targetWorkspace,
@@ -401,7 +421,17 @@ export function WorkspaceTransitionProvider({ children }: { children: ReactNode 
           backgroundColor: cs.backgroundColor,
           borderRadius: cs.borderRadius,
           color: cs.color,
-        });
+        };
+        // Button geometry/styles are captured synchronously above; the overlay mounts
+        // as soon as GSAP is available (already cached when the button was hovered).
+        preloadGsap()
+          .then((gsap) => setSession({ ...snapshot, gsap }))
+          .catch(() => {
+            originButtonRef.current = null;
+            clonedNodesRef.current = [];
+            runningRef.current = false;
+            router.push(href);
+          });
       } catch {
         originButtonRef.current = null;
         clonedNodesRef.current = [];
