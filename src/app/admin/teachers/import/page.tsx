@@ -25,6 +25,7 @@ import {
   normalizeTextKey,
   type TeacherImportValidationSummary,
 } from "@/lib/admin-excel";
+import { validateKodeGuru } from "@/lib/kode-guru";
 
 type TeacherImportValidatedRow = TeacherImportValidationSummary["rows"][number];
 
@@ -32,18 +33,32 @@ function revalidateTeacherRowsClient(
   rows: TeacherImportValidatedRow[]
 ): TeacherImportValidatedRow[] {
   const namesByNip = new Map<string, Set<string>>();
+  const kodesByNip = new Map<string, Set<string>>();
+  const nipsByKodeGuru = new Map<string, Set<string>>();
   const nipsByWaliKelas = new Map<string, Set<string>>();
   const waliKelasByNip = new Map<string, Set<string>>();
 
   for (const r of rows) {
     const nipKey = normalizeTextKey(normalizeNip(r.nip));
     const nameKey = normalizeTextKey(r.namaGuru);
+    const kodeCheck = validateKodeGuru(r.kodeGuru);
     const walasClean = String(r.waliKelas || "").trim().replace(/\s+/g, " ");
     const walasKey = normalizeTextKey(walasClean);
 
     if (nipKey && nameKey) {
       if (!namesByNip.has(nipKey)) namesByNip.set(nipKey, new Set());
       namesByNip.get(nipKey)!.add(nameKey);
+    }
+    if (nipKey && kodeCheck.value) {
+      if (!kodesByNip.has(nipKey)) kodesByNip.set(nipKey, new Set());
+      kodesByNip.get(nipKey)!.add(kodeCheck.value);
+    }
+    if (kodeCheck.valid) {
+      const claimId = nipKey || `__row_${r.rowNumber}`;
+      if (!nipsByKodeGuru.has(kodeCheck.value)) {
+        nipsByKodeGuru.set(kodeCheck.value, new Set());
+      }
+      nipsByKodeGuru.get(kodeCheck.value)!.add(claimId);
     }
     if (walasKey && WALI_KELAS_FORMAT_REGEX.test(walasClean)) {
       if (nipKey) {
@@ -58,10 +73,15 @@ function revalidateTeacherRowsClient(
   return rows.map((row) => {
     const errors: string[] = [];
     const fieldErrors: Partial<
-      Record<"namaGuru" | "nip" | "mataPelajaran" | "waliKelas", string>
+      Record<
+        "namaGuru" | "kodeGuru" | "nip" | "mataPelajaran" | "waliKelas",
+        string
+      >
     > = {};
 
     const namaGuru = String(row.namaGuru || "").trim().replace(/\s+/g, " ");
+    const kodeCheck = validateKodeGuru(row.kodeGuru);
+    const kodeGuru = kodeCheck.value;
     const nip = normalizeNip(row.nip);
     const mataPelajaran = String(row.mataPelajaran || "").trim().replace(/\s+/g, " ");
     const waliKelas = String(row.waliKelas || "").trim().replace(/\s+/g, " ");
@@ -69,6 +89,11 @@ function revalidateTeacherRowsClient(
     if (!namaGuru) {
       errors.push("Nama Guru wajib diisi.");
       fieldErrors.namaGuru = "Wajib diisi";
+    }
+
+    if (!kodeCheck.valid) {
+      errors.push(kodeCheck.error || "Kode Guru tidak valid.");
+      fieldErrors.kodeGuru = kodeGuru ? "Harus 2 digit angka" : "Wajib diisi";
     }
 
     if (!nip) {
@@ -99,6 +124,20 @@ function revalidateTeacherRowsClient(
         `NIP "${nip}" memiliki Nama Guru yang berbeda-beda dalam file.`
       );
       fieldErrors.namaGuru = fieldErrors.namaGuru || "Nama beda untuk NIP sama";
+    }
+
+    if (nipKey && (kodesByNip.get(nipKey)?.size || 0) > 1) {
+      errors.push(
+        `NIP "${nip}" memiliki Kode Guru yang berbeda-beda dalam file.`
+      );
+      fieldErrors.kodeGuru = fieldErrors.kodeGuru || "Kode tidak konsisten";
+    }
+
+    if (kodeCheck.valid && (nipsByKodeGuru.get(kodeGuru)?.size || 0) > 1) {
+      errors.push(
+        `Konflik dalam file: Kode Guru "${kodeGuru}" digunakan oleh lebih dari satu guru.`
+      );
+      fieldErrors.kodeGuru = fieldErrors.kodeGuru || "Kode Guru duplikat";
     }
 
     if (nipKey && (waliKelasByNip.get(nipKey)?.size || 0) > 1) {
@@ -167,6 +206,7 @@ export default function AdminImportTeachersPage() {
       const payloadRows = rowsToValidate.map((r) => ({
         rowNumber: r.rowNumber,
         namaGuru: r.namaGuru,
+        kodeGuru: r.kodeGuru,
         nip: r.nip,
         mataPelajaran: r.mataPelajaran,
         waliKelas: r.waliKelas,
@@ -193,7 +233,7 @@ export default function AdminImportTeachersPage() {
 
   function handleCellChange(
     rowNumber: number,
-    field: "namaGuru" | "nip" | "mataPelajaran" | "waliKelas",
+    field: "namaGuru" | "kodeGuru" | "nip" | "mataPelajaran" | "waliKelas",
     value: string
   ) {
     setValidation((prev) => {
@@ -301,6 +341,7 @@ export default function AdminImportTeachersPage() {
       };
 
       const namaIdx = findColIndex("namaguru", "namalengkap", "nama", "name");
+      const kodeGuruIdx = findColIndex("kodeguru", "kode");
       const nipIdx = findColIndex("nip", "nomorindukpegawai");
       const mapelIdx = findColIndex(
         "matapelajaran",
@@ -310,9 +351,9 @@ export default function AdminImportTeachersPage() {
       );
       const walasIdx = findColIndex("walikelasopsional", "walikelas", "homeroom");
 
-      if (namaIdx === -1 || nipIdx === -1 || mapelIdx === -1) {
+      if (namaIdx === -1 || kodeGuruIdx === -1 || nipIdx === -1 || mapelIdx === -1) {
         setErrorMsg(
-          'Header kolom wajib tidak lengkap. Pastikan file memiliki kolom "Nama Guru", "NIP", dan "Mata Pelajaran" (serta "Wali Kelas (Opsional)").'
+          'Header kolom wajib tidak lengkap. Pastikan file memiliki kolom "Nama Guru", "Kode Guru", "NIP", dan "Mata Pelajaran" (serta "Wali Kelas (Opsional)").'
         );
         return;
       }
@@ -328,6 +369,7 @@ export default function AdminImportTeachersPage() {
         parsedRows.push({
           rowNumber: i + 1,
           namaGuru: getStr(namaIdx),
+          kodeGuru: getStr(kodeGuruIdx),
           nip: getStr(nipIdx),
           mataPelajaran: getStr(mapelIdx),
           waliKelas: getStr(walasIdx),
@@ -367,6 +409,7 @@ export default function AdminImportTeachersPage() {
       const payloadRows = validation.rows.map((r) => ({
         rowNumber: r.rowNumber,
         namaGuru: r.namaGuru,
+        kodeGuru: r.kodeGuru,
         nip: r.nip,
         mataPelajaran: r.mataPelajaran,
         waliKelas: r.waliKelas,
@@ -674,6 +717,11 @@ export default function AdminImportTeachersPage() {
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">
                           {g.namaGuru || "—"}
+                          {g.kodeGuru ? (
+                            <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 border border-indigo-200">
+                              {g.kodeGuru}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="font-mono text-[11px] text-slate-500">
                           NIP: {g.nip || "—"} • Baris {g.rowNumbers.join(", ")}
@@ -785,6 +833,7 @@ export default function AdminImportTeachersPage() {
                   <tr>
                     <th className="px-4 py-3">Baris</th>
                     <th className="px-4 py-3">Nama Guru</th>
+                    <th className="px-4 py-3">Kode Guru</th>
                     <th className="px-4 py-3">NIP</th>
                     <th className="px-4 py-3">Mata Pelajaran</th>
                     <th className="px-4 py-3">Wali Kelas</th>
@@ -833,6 +882,44 @@ export default function AdminImportTeachersPage() {
                             r.fieldErrors.namaGuru
                               ? "border border-rose-300 bg-rose-50/80 text-rose-700 focus:outline-rose-500 placeholder-rose-400"
                               : "border border-transparent bg-transparent text-slate-900 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
+                      </td>
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={2}
+                          value={r.kodeGuru}
+                          placeholder={r.fieldErrors.kodeGuru ? "00" : ""}
+                          title={r.fieldErrors.kodeGuru || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(r.rowNumber, "kodeGuru", e.target.value)
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(validation.rows);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "kodeGuru",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[70px] rounded-md px-2 py-1 text-xs font-mono transition ${
+                            r.fieldErrors.kodeGuru
+                              ? "border border-rose-300 bg-rose-50/80 font-semibold text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-700 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
                           }`}
                         />
                       </td>

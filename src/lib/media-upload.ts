@@ -8,8 +8,6 @@ export type UploadCategory =
   | "class-posts"
   | "classes"
   | "quiz-images"
-  | "profiles"
-  | "avatars"
   | "general";
 
 export interface UploadedMediaResult {

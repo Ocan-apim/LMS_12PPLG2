@@ -9,6 +9,12 @@ export interface ISchoolSetting {
   headmasterName: string;
   logoUrl?: string;
   currentAcademicYear?: string;
+  gradingWeights?: {
+    quizWeight: number;
+    assignmentWeight: number;
+    updatedAt?: Date;
+    updatedBy?: string;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +29,12 @@ const SchoolSettingSchema = new Schema<ISchoolSetting>(
     headmasterName: { type: String, default: "Drs. H. Mulyadi, M.Pd." },
     logoUrl: { type: String },
     currentAcademicYear: { type: String, default: "2024/2025 - Genap" },
+    gradingWeights: {
+      quizWeight: { type: Number, default: 70, min: 0, max: 100 },
+      assignmentWeight: { type: Number, default: 30, min: 0, max: 100 },
+      updatedAt: { type: Date },
+      updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
   },
   { timestamps: true }
 );

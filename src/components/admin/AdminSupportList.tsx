@@ -20,7 +20,6 @@ import { Skeleton } from "@/components/ui/Loaders";
 
 export interface AdminTicketItem {
   id: string;
-  category: string;
   subject: string;
   status: "WAITING" | "IN_PROGRESS" | "RESOLVED";
   createdAt: string;
@@ -42,17 +41,6 @@ export interface SupportSummary {
   inProgress: number;
   resolved: number;
 }
-
-const CATEGORIES = [
-  "Semua Kategori",
-  "Lupa Password",
-  "Kendala Login",
-  "Kendala Akun",
-  "Kendala Kelas",
-  "Kendala Tugas/Kuis",
-  "Kendala Teknis",
-  "Lainnya",
-];
 
 function formatDateIndo(dateStr: string): string {
   try {
@@ -90,7 +78,6 @@ export function AdminSupportList() {
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
-  const [selectedCategory, setSelectedCategory] = useState<string>("Semua Kategori");
 
   const fetchTickets = async () => {
     try {
@@ -99,7 +86,6 @@ export function AdminSupportList() {
 
       const params = new URLSearchParams();
       if (selectedStatus !== "all") params.set("status", selectedStatus);
-      if (selectedCategory !== "Semua Kategori") params.set("category", selectedCategory);
       if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
       const res = await fetch(`/api/admin/support?${params.toString()}`);
@@ -123,7 +109,7 @@ export function AdminSupportList() {
 
   useEffect(() => {
     fetchTickets();
-  }, [selectedStatus, selectedCategory]);
+  }, [selectedStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,26 +251,11 @@ export function AdminSupportList() {
               <option value="RESOLVED">Selesai</option>
             </select>
 
-            {/* Category Filter */}
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              aria-label="Filter Kategori"
-              className="h-9 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
-            >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-
-            {(selectedStatus !== "all" || selectedCategory !== "Semua Kategori" || searchQuery) && (
+            {(selectedStatus !== "all" || searchQuery) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedStatus("all");
-                  setSelectedCategory("Semua Kategori");
                   setSearchQuery("");
                 }}
                 className="inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
@@ -329,9 +300,6 @@ export function AdminSupportList() {
                   Siswa
                 </th>
                 <th scope="col" className="px-4 py-3.5 sm:px-6">
-                  Kategori
-                </th>
-                <th scope="col" className="px-4 py-3.5 sm:px-6">
                   Subjek Kendala
                 </th>
                 <th scope="col" className="px-4 py-3.5 sm:px-6 text-center">
@@ -359,9 +327,6 @@ export function AdminSupportList() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5 sm:px-6">
-                      <Skeleton className="h-5 w-24 rounded-md" />
-                    </td>
-                    <td className="px-4 py-3.5 sm:px-6">
                       <Skeleton className="h-4 w-40" />
                     </td>
                     <td className="px-4 py-3.5 sm:px-6 text-center">
@@ -377,12 +342,12 @@ export function AdminSupportList() {
                 ))
               ) : tickets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-16 text-center">
+                  <td colSpan={5} className="px-6 py-16 text-center">
                     <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400 mb-3">
                       <Inbox className="size-6" />
                     </div>
                     <h3 className="text-sm font-bold text-slate-800">
-                      {searchQuery || selectedStatus !== "all" || selectedCategory !== "Semua Kategori"
+                      {searchQuery || selectedStatus !== "all"
                         ? "Tidak ada tiket yang sesuai filter"
                         : "Belum ada permintaan bantuan."}
                     </h3>
@@ -412,13 +377,6 @@ export function AdminSupportList() {
                           </p>
                         </div>
                       </div>
-                    </td>
-
-                    {/* Kategori */}
-                    <td className="px-4 py-3.5 sm:px-6">
-                      <span className="inline-block rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                        {t.category}
-                      </span>
                     </td>
 
                     {/* Subjek */}

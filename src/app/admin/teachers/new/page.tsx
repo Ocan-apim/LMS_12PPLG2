@@ -6,12 +6,12 @@ import Link from "next/link";
 import {
   ArrowLeft,
   User,
-  Camera,
   Briefcase,
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui";
+import { validateKodeGuru } from "@/lib/kode-guru";
 
 interface ClassOption {
   _id: string;
@@ -31,6 +31,7 @@ export default function TambahGuruBaruPage() {
 
   // Form State
   const [name, setName] = useState("");
+  const [kodeGuru, setKodeGuru] = useState("");
   const [degree, setDegree] = useState("");
   const [nip, setNip] = useState("");
   const [email, setEmail] = useState("");
@@ -63,6 +64,11 @@ export default function TambahGuruBaruPage() {
       setError("Nama lengkap wajib diisi");
       return;
     }
+    const kodeCheck = validateKodeGuru(kodeGuru);
+    if (!kodeCheck.valid) {
+      setError(kodeCheck.error || "Kode Guru tidak valid");
+      return;
+    }
     if (!email.trim()) {
       setError("Alamat email institusi wajib diisi");
       return;
@@ -75,6 +81,7 @@ export default function TambahGuruBaruPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
+          kodeGuru: kodeCheck.value,
           degree: degree.trim() || undefined,
           nip: nip.trim() || undefined,
           email: email.trim().toLowerCase(),
@@ -197,7 +204,27 @@ export default function TambahGuruBaruPage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kode Guru (2 Digit){" "}
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={kodeGuru}
+                    onChange={(e) => setKodeGuru(e.target.value)}
+                    placeholder="Contoh: 04, 88"
+                    required
+                    className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 font-mono text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-hidden"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Tepat 2 digit angka (misal: 04, 88).
+                  </p>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Nomor Induk Pegawai (NIP)
@@ -265,31 +292,13 @@ export default function TambahGuruBaruPage() {
           </div>
 
           <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-xs text-blue-900">
-            Penugasan mata pelajaran dan rombel guru dikelola melalui portal{" "}
-            <strong>Kurikulum</strong> setelah akun guru dibuat.
+            Penugasan mata pelajaran dan rombel guru dikelola melalui menu{" "}
+            <strong>Penugasan Mapel</strong> setelah akun guru dibuat.
           </div>
         </div>
 
-        {/* Right 1 Column: Foto Profil & Status Kepegawaian */}
+        {/* Right 1 Column: Status Kepegawaian */}
         <div className="space-y-6">
-          {/* Foto Profil */}
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs text-center">
-            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-4">
-              Foto Profil
-            </div>
-            <div className="mx-auto flex size-28 items-center justify-center rounded-full border-2 border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:border-blue-500 hover:bg-blue-50/50 transition cursor-pointer">
-              <div className="text-center">
-                <Camera className="mx-auto size-7 text-slate-400" />
-                <span className="mt-1 block text-[11px] font-semibold text-slate-600">
-                  Upload Foto
-                </span>
-              </div>
-            </div>
-            <p className="mt-3 text-[11px] text-slate-400">
-              Format: JPG, PNG (Maks. 2MB). Disarankan latar belakang polos.
-            </p>
-          </div>
-
           {/* Status Kepegawaian */}
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2 font-bold text-slate-900 pb-3 border-b border-slate-100">

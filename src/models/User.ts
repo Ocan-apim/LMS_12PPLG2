@@ -19,6 +19,7 @@ export interface IUser {
   academicYear?: string;
   
   // Guru specific
+  kodeGuru?: string;
   nip?: string;
   degree?: string;
   lastEducation?: string;
@@ -92,6 +93,19 @@ const UserSchema = new Schema<IUser>(
     academicYear: { type: String, trim: true },
 
     // Guru fields
+    kodeGuru: {
+      type: String,
+      trim: true,
+      validate: {
+        validator: function (v: string | null | undefined) {
+          if (v === undefined || v === null || v === "") {
+            return true;
+          }
+          return /^\d{2}$/.test(v);
+        },
+        message: "Kode Guru harus terdiri dari tepat 2 digit angka (contoh: 04, 88)",
+      },
+    },
     nip: { type: String, trim: true, index: true },
     degree: { type: String, trim: true },
     lastEducation: {
@@ -133,6 +147,16 @@ UserSchema.index(
     unique: true,
     partialFilterExpression: {
       loginUsername: { $type: "string" },
+    },
+  }
+);
+
+UserSchema.index(
+  { kodeGuru: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      kodeGuru: { $type: "string", $gt: "" },
     },
   }
 );
@@ -190,4 +214,56 @@ export async function ensureUserEmailIndex(): Promise<void> {
     })();
   }
   return emailIndexReadyPromise;
+}
+
+let kodeGuruIndexReadyPromise: Promise<void> | null = null;
+
+/**
+ * Safely ensures the `kodeGuru_1` index on `users` uses a partial unique filter
+ * (`kodeGuru: { $type: "string", $gt: "" }`) so existing teachers without a code
+ * and non-guru roles never trigger E11000 duplicate-key errors while enforcing
+ * database-level uniqueness for all populated Kode Guru values.
+ */
+export async function ensureUserKodeGuruIndex(): Promise<void> {
+  if (!kodeGuruIndexReadyPromise) {
+    kodeGuruIndexReadyPromise = (async () => {
+      try {
+        const collection = User.collection;
+        const indexes = await collection.indexes();
+        const kodeIdx = indexes.find(
+          (idx) =>
+            idx.name === "kodeGuru_1" ||
+            (idx.key &&
+              Object.keys(idx.key).length === 1 &&
+              idx.key.kodeGuru === 1)
+        );
+
+        const hasPartialFilter = Boolean(
+          kodeIdx?.partialFilterExpression &&
+            (kodeIdx.partialFilterExpression as Record<string, unknown>).kodeGuru
+        );
+
+        if (kodeIdx && !hasPartialFilter) {
+          await collection.dropIndex(kodeIdx.name || "kodeGuru_1");
+        }
+
+        if (!kodeIdx || !hasPartialFilter) {
+          await collection.createIndex(
+            { kodeGuru: 1 },
+            {
+              name: "kodeGuru_1",
+              unique: true,
+              partialFilterExpression: {
+                kodeGuru: { $type: "string", $gt: "" },
+              },
+            }
+          );
+        }
+      } catch (err) {
+        kodeGuruIndexReadyPromise = null;
+        throw err;
+      }
+    })();
+  }
+  return kodeGuruIndexReadyPromise;
 }

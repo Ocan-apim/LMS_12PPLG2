@@ -54,6 +54,7 @@ interface SubjectAssignmentEntry {
 interface TeacherAssignmentRow {
   _id: string;
   name: string;
+  kodeGuru?: string | null;
   email: string;
   nip?: string | null;
   degree?: string | null;
@@ -71,7 +72,7 @@ type RombelOwnershipMap = Record<
 
 const MAX_SUBJECTS_PER_TEACHER = 2;
 
-export function KurikulumTeacherAssignments() {
+export function AdminTeacherAssignments() {
   const searchParams = useSearchParams();
   const initialTeacherIdParam = searchParams.get("teacherId");
 
@@ -117,7 +118,7 @@ export function KurikulumTeacherAssignments() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/kurikulum/teacher-assignments");
+      const res = await fetch("/api/admin/teacher-assignments");
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.message || "Gagal memuat data penugasan guru");
@@ -140,7 +141,7 @@ export function KurikulumTeacherAssignments() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/kurikulum/teacher-assignments");
+        const res = await fetch("/api/admin/teacher-assignments");
         const json = await res.json();
         if (cancelled) return;
         if (!res.ok || !json.success) {
@@ -246,7 +247,7 @@ export function KurikulumTeacherAssignments() {
       }));
 
       const res = await fetch(
-        `/api/kurikulum/teacher-assignments/${editingTeacher._id}`,
+        `/api/admin/teacher-assignments/${editingTeacher._id}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -285,7 +286,7 @@ export function KurikulumTeacherAssignments() {
 
     try {
       const res = await fetch(
-        `/api/kurikulum/teacher-assignments/${teacher._id}`,
+        `/api/admin/teacher-assignments/${teacher._id}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -322,6 +323,7 @@ export function KurikulumTeacherAssignments() {
       if (!q) return true;
 
       const matchName = t.name.toLowerCase().includes(q);
+      const matchKode = t.kodeGuru ? t.kodeGuru.toLowerCase().includes(q) : false;
       const matchNip = t.nip ? t.nip.toLowerCase().includes(q) : false;
       const matchEmail = (t.email || "").toLowerCase().includes(q);
       const matchSubject = (t.subjectAssignments || []).some(
@@ -331,7 +333,7 @@ export function KurikulumTeacherAssignments() {
           (sa.rombels || []).some((r) => r.name.toLowerCase().includes(q))
       );
 
-      return matchName || matchNip || matchEmail || matchSubject;
+      return matchName || matchKode || matchNip || matchEmail || matchSubject;
     });
   }, [teachers, searchQuery, subjectFilter]);
 
@@ -360,7 +362,7 @@ export function KurikulumTeacherAssignments() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            <span>Portal Kurikulum</span>
+            <span>Portal Admin</span>
             <ChevronRight className="size-3 text-slate-400" />
             <span className="text-blue-600 font-bold">Penugasan Mapel</span>
           </div>
@@ -498,7 +500,7 @@ export function KurikulumTeacherAssignments() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama guru, NIP, mapel, atau rombel..."
+              placeholder="Cari nama guru, kode guru, NIP, mapel, atau rombel..."
               className="h-9.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
             />
           </div>
@@ -583,6 +585,11 @@ export function KurikulumTeacherAssignments() {
                             <div className="font-semibold text-slate-900">
                               {t.name}
                               {t.degree ? `, ${t.degree}` : ""}
+                              {t.kodeGuru ? (
+                                <span className="ml-1.5 inline-flex rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 border border-indigo-200">
+                                  {t.kodeGuru}
+                                </span>
+                              ) : null}
                             </div>
                             <div className="text-xs text-slate-500 font-mono">
                               {t.nip ? `NIP. ${t.nip}` : t.email}

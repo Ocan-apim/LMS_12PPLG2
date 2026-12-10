@@ -45,6 +45,13 @@ export async function POST(req: Request) {
       typeof body?.courseClassId === "string" ? body.courseClassId.trim() : "";
     const quizId = typeof body?.quizId === "string" ? body.quizId.trim() : "";
 
+    if (rawCategory === "profiles" || rawCategory === "avatars") {
+      return NextResponse.json(
+        { success: false, message: "Unggahan foto profil telah dinonaktifkan." },
+        { status: 403 }
+      );
+    }
+
     const { category, folder } = resolveUploadCategory(rawCategory);
 
     // Enforce category-level role authorization

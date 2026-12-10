@@ -1,14 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { uploadMediaFile } from "@/lib/media-upload";
-import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
+import { useState, useEffect } from "react";
 import {
   User,
   Mail,
   Lock,
-  Camera,
-  Trash2,
   ShieldAlert,
   CheckCircle2,
   AlertCircle,
@@ -28,7 +24,6 @@ interface StudentAccountInfo {
   grade?: string;
   className?: string;
   role: string;
-  photoUrl?: string;
   birthPlace?: string;
   birthDate?: string;
 }
@@ -48,11 +43,6 @@ export function StudentSettings() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordStatus, setPasswordStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
-
-  // Avatar upload state
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [avatarStatus, setAvatarStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Notification Preferences (client preferences)
   const [notifyAssignments, setNotifyAssignments] = useState(true);
@@ -77,7 +67,6 @@ export function StudentSettings() {
           grade: u.grade,
           className: u.classId?.name,
           role: u.role,
-          photoUrl: u.photoUrl,
           birthPlace: u.birthPlace,
           birthDate: u.birthDate,
         });
@@ -190,81 +179,6 @@ export function StudentSettings() {
     }
   }
 
-  // Handle Photo Upload
-  async function handleAvatarSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setAvatarStatus({ type: "error", message: "File harus berupa format gambar (JPG, PNG, WebP)" });
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setAvatarStatus({ type: "error", message: "Ukuran gambar foto profil maksimal 5MB" });
-      return;
-    }
-
-    try {
-      setUploadingAvatar(true);
-      setAvatarStatus(null);
-
-      const uploaded = await uploadMediaFile({
-        file,
-        category: "profiles",
-      });
-      const photoUrl = uploaded.url;
-
-      const patchRes = await fetch("/api/siswa/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ photoUrl }),
-      });
-      const patchJson = await patchRes.json();
-
-      if (patchJson.success) {
-        setAccount((prev) => (prev ? { ...prev, photoUrl } : null));
-        setAvatarStatus({ type: "success", message: "Foto profil berhasil diperbarui" });
-      } else {
-        throw new Error(patchJson.message || "Gagal menyimpan foto profil");
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal mengunggah foto profil";
-      setAvatarStatus({ type: "error", message: msg });
-    } finally {
-      setUploadingAvatar(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  }
-
-  // Remove Photo
-  async function handleRemoveAvatar() {
-    if (!account?.photoUrl) return;
-
-    try {
-      setUploadingAvatar(true);
-      setAvatarStatus(null);
-
-      const res = await fetch("/api/siswa/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ photoUrl: "" }),
-      });
-      const json = await res.json();
-
-      if (json.success) {
-        setAccount((prev) => (prev ? { ...prev, photoUrl: "" } : null));
-        setAvatarStatus({ type: "success", message: "Foto profil berhasil dihapus" });
-      } else {
-        setAvatarStatus({ type: "error", message: json.message || "Gagal menghapus foto" });
-      }
-    } catch {
-      setAvatarStatus({ type: "error", message: "Terjadi kesalahan saat menghapus foto profil" });
-    } finally {
-      setUploadingAvatar(false);
-    }
-  }
-
   // Save Notification Preferences
   function handleSaveNotifPrefs(e: React.FormEvent) {
     e.preventDefault();
@@ -298,99 +212,8 @@ export function StudentSettings() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Pengaturan Akun Siswa</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Kelola informasi keamanan akun Anda, email, dan foto profil siswa di Learnix LMS.
+          Kelola informasi keamanan akun dan email siswa di Learnix LMS.
         </p>
-      </div>
-
-      {/* SECTION 1: FOTO PROFIL */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-          <Camera className="size-5 text-blue-600" />
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Foto Profil</h2>
-            <p className="text-xs text-slate-400">
-              Foto ini akan ditampilkan pada tugas, pengumpulan, dan profil kelas Anda
-            </p>
-          </div>
-        </div>
-
-        {avatarStatus && (
-          <div
-            className={`flex items-center gap-2 rounded-xl p-3 text-xs font-semibold ${
-              avatarStatus.type === "success"
-                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                : "border border-rose-200 bg-rose-50 text-rose-700"
-            }`}
-          >
-            {avatarStatus.type === "success" ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-            ) : (
-              <AlertCircle className="size-4 shrink-0 text-rose-600" />
-            )}
-            <span>{avatarStatus.message}</span>
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row items-center gap-5 pt-2">
-          <div className="relative group">
-            <div className="size-20 rounded-full border-2 border-slate-200 overflow-hidden bg-blue-50 flex items-center justify-center text-xl font-bold text-blue-600 shadow-xs">
-              {account?.photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={getOptimizedAvatarUrl(account.photoUrl, 192)}
-                  alt={account.name}
-                  className="size-full object-cover"
-                />
-              ) : (
-                account?.name?.charAt(0).toUpperCase() || "S"
-              )}
-            </div>
-            {uploadingAvatar && (
-              <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center">
-                <Spinner size="sm" />
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2 text-center sm:text-left">
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleAvatarSelect}
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-            />
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={uploadingAvatar}
-                onClick={() => fileInputRef.current?.click()}
-                className="text-xs"
-              >
-                <Camera className="size-3.5 mr-1.5" />
-                {account?.photoUrl ? "Ganti Foto" : "Unggah Foto Baru"}
-              </Button>
-              {account?.photoUrl && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={uploadingAvatar}
-                  onClick={handleRemoveAvatar}
-                  className="text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
-                >
-                  <Trash2 className="size-3.5 mr-1.5" />
-                  Hapus
-                </Button>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Format yang didukung: JPG, PNG, atau WebP. Ukuran maksimum 5MB.
-            </p>
-          </div>
-        </div>
       </div>
 
       {/* SECTION 2: ALAMAT EMAIL */}

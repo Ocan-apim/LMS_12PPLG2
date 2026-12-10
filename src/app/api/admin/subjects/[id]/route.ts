@@ -17,7 +17,7 @@ export async function GET(_req: Request, context: RouteContext) {
 
     const subject = await Subject.findById(id)
       .populate("departmentId", "name code")
-      .populate("teacherIds", "name email nip degree");
+      .populate("teacherIds", "name email nip kodeGuru degree");
 
     if (!subject) {
       return NextResponse.json({ success: false, message: "Mata pelajaran tidak ditemukan" }, { status: 404 });
@@ -55,7 +55,7 @@ export async function PUT(req: Request, context: RouteContext) {
       { new: true, runValidators: true }
     )
       .populate("departmentId", "name code")
-      .populate("teacherIds", "name email nip degree");
+      .populate("teacherIds", "name email nip kodeGuru degree");
 
     if (!updated) {
       return NextResponse.json({ success: false, message: "Mata pelajaran tidak ditemukan" }, { status: 404 });

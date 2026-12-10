@@ -7,8 +7,9 @@ import {
 } from "@/lib/activation";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, ClassModel, AcademicAssignment } from "@/models";
+import { User, ClassModel, AcademicAssignment, ensureUserKodeGuruIndex } from "@/models";
 import { checkSubjectRombelMajorCompatibility } from "@/lib/teacher-subject-assignments";
+import { validateKodeGuru } from "@/lib/kode-guru";
 
 export async function GET(req: Request) {
   const { error } = await requireRole("admin");
@@ -47,6 +48,7 @@ export async function GET(req: Request) {
     if (search) {
       query.$or = [
         { name: { $regex: search, $options: "i" } },
+        { kodeGuru: { $regex: search, $options: "i" } },
         { nip: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
         { loginUsername: { $regex: search, $options: "i" } },
@@ -198,6 +200,7 @@ export async function POST(req: Request) {
 
     const {
       name,
+      kodeGuru,
       nip,
       email,
       loginUsername,
@@ -223,7 +226,7 @@ export async function POST(req: Request) {
         {
           success: false,
           message:
-            "Penugasan mata pelajaran dan rombel guru dikelola oleh peran Kurikulum.",
+            "Penugasan mata pelajaran dan rombel guru dikelola melalui menu Penugasan Mapel.",
         },
         { status: 403 }
       );
@@ -233,6 +236,31 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { success: false, message: "Nama lengkap dan email wajib diisi" },
         { status: 400 }
+      );
+    }
+
+    const kodeValidation = validateKodeGuru(kodeGuru);
+    if (!kodeValidation.valid) {
+      return NextResponse.json(
+        { success: false, message: kodeValidation.error },
+        { status: 400 }
+      );
+    }
+
+    await ensureUserKodeGuruIndex();
+
+    const existingKodeGuru = await User.findOne({
+      kodeGuru: kodeValidation.value,
+    })
+      .select("_id name role")
+      .lean();
+    if (existingKodeGuru) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Kode Guru ${kodeValidation.value} sudah digunakan oleh ${(existingKodeGuru as { name?: string }).name || "guru lain"}.`,
+        },
+        { status: 409 }
       );
     }
 
@@ -329,6 +357,7 @@ export async function POST(req: Request) {
       isActivated: false,
       mustChangePassword: true,
       activatedAt: null,
+      kodeGuru: kodeValidation.value,
       nip: nip ? nip.trim() : undefined,
       degree: degree ? degree.trim() : undefined,
       ...(validLastEducation ? { lastEducation: validLastEducation } : {}),
@@ -368,9 +397,9 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           success: false,
-          message: "Email, NIP, atau username sudah digunakan",
+          message: "Email, Kode Guru, NIP, atau username sudah digunakan",
         },
-        { status: 400 }
+        { status: 409 }
       );
     }
     const message =

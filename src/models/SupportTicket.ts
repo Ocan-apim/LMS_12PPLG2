@@ -21,6 +21,7 @@ export interface ISupportTicket {
   ticketAccessExpiresAt?: Date;
   lastMessageAt?: Date;
   resolvedAt?: Date;
+  completedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,12 +76,17 @@ const SupportTicketSchema = new Schema<ISupportTicket>(
     resolvedAt: {
       type: Date,
     },
+    completedAt: {
+      type: Date,
+      index: true,
+    },
   },
   { timestamps: true }
 );
 
 SupportTicketSchema.index({ userId: 1, createdAt: -1 });
 SupportTicketSchema.index({ status: 1, lastMessageAt: -1 });
+SupportTicketSchema.index({ status: 1, completedAt: 1 });
 
 export const SupportTicket =
   models.SupportTicket ||

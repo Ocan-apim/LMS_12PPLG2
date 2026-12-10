@@ -22,6 +22,7 @@ export async function GET() {
         Array<{
           _id: unknown;
           name?: string;
+          kodeGuru?: string;
           degree?: string;
           nip?: string;
           email?: string;
@@ -116,6 +117,7 @@ export async function GET() {
 
         return {
           name: t.name,
+          kodeGuru: t.kodeGuru,
           degree: t.degree,
           nip: t.nip,
           email: t.email,

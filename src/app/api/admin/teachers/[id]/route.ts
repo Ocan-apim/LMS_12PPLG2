@@ -10,8 +10,9 @@ import {
 } from "@/lib/teacher-class-cleanup";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, ClassModel } from "@/models";
+import { User, ClassModel, ensureUserKodeGuruIndex } from "@/models";
 import { getTeacherAssignedSubjectsAndRombels } from "@/lib/teacher-subject-assignments";
+import { validateKodeGuru } from "@/lib/kode-guru";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -78,6 +79,7 @@ export async function PUT(req: Request, context: RouteContext) {
 
     const {
       name,
+      kodeGuru,
       nip,
       email,
       loginUsername,
@@ -148,6 +150,45 @@ export async function PUT(req: Request, context: RouteContext) {
 
     const setFields: Record<string, unknown> = {};
     if (name !== undefined) setFields.name = name.trim();
+    if (kodeGuru !== undefined) {
+      const trimmedKode = typeof kodeGuru === "string" ? kodeGuru.trim() : "";
+      if (!trimmedKode) {
+        if (currentTeacher.kodeGuru) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Kode Guru tidak dapat dikosongkan setelah ditetapkan.",
+            },
+            { status: 400 }
+          );
+        }
+      } else {
+        const kodeValidation = validateKodeGuru(kodeGuru);
+        if (!kodeValidation.valid) {
+          return NextResponse.json(
+            { success: false, message: kodeValidation.error },
+            { status: 400 }
+          );
+        }
+        await ensureUserKodeGuruIndex();
+        const conflictingTeacher = await User.findOne({
+          kodeGuru: kodeValidation.value,
+          _id: { $ne: id },
+        })
+          .select("_id name")
+          .lean();
+        if (conflictingTeacher) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Kode Guru ${kodeValidation.value} sudah digunakan oleh ${(conflictingTeacher as { name?: string }).name || "guru lain"}.`,
+            },
+            { status: 409 }
+          );
+        }
+        setFields.kodeGuru = kodeValidation.value;
+      }
+    }
     if (nip !== undefined) setFields.nip = nip ? nip.trim() : undefined;
     if (email !== undefined)
       setFields.email = email ? email.toLowerCase().trim() : currentTeacher.email;
@@ -275,6 +316,20 @@ export async function PUT(req: Request, context: RouteContext) {
         : updated,
     });
   } catch (err: unknown) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Kode Guru, Email, atau username sudah digunakan oleh akun lain.",
+        },
+        { status: 409 }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Gagal memperbarui data guru";
     return NextResponse.json({ success: false, message }, { status: 500 });

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import Link from "next/link";
 import {
   Users,
   UserCheck,
@@ -17,7 +16,6 @@ import {
   Inbox,
   CheckCircle2,
   XCircle,
-  Edit2,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/Loaders";
 
@@ -452,14 +450,6 @@ export function KurikulumTeachers() {
                     {/* Column 6: Aksi */}
                     <td className="px-4 py-3.5 sm:px-6 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          href={`/kurikulum/assignments?teacherId=${t.id}`}
-                          title="Atur Penugasan Mapel & Rombel"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 shadow-2xs hover:bg-blue-100 transition"
-                        >
-                          <Edit2 className="size-3.5" />
-                          <span>Penugasan</span>
-                        </Link>
                         <button
                           type="button"
                           onClick={() => setSelectedTeacher(t)}

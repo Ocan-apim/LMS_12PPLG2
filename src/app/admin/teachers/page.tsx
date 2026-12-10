@@ -29,6 +29,7 @@ interface TeacherItem {
   loginUsername?: string;
   isActivated?: boolean;
   mustChangePassword?: boolean;
+  kodeGuru?: string;
   nip?: string;
   degree?: string;
   lastEducation?: string;
@@ -161,6 +162,7 @@ export default function AdminTeachersPage() {
   const [editingTeacher, setEditingTeacher] = useState<TeacherItem | null>(null);
   const [editForm, setEditForm] = useState({
     name: "",
+    kodeGuru: "",
     nip: "",
     degree: "",
     tahunBergabung: "",
@@ -172,6 +174,7 @@ export default function AdminTeachersPage() {
     setEditingTeacher(teacher);
     setEditForm({
       name: teacher.name || "",
+      kodeGuru: teacher.kodeGuru || "",
       nip: teacher.nip || "",
       degree: teacher.degree || "",
       tahunBergabung:
@@ -197,6 +200,7 @@ export default function AdminTeachersPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: editForm.name.trim(),
+          kodeGuru: editForm.kodeGuru.trim(),
           nip: editForm.nip.trim(),
           degree: editForm.degree.trim(),
           tahunBergabung: editForm.tahunBergabung.trim(),
@@ -484,7 +488,7 @@ export default function AdminTeachersPage() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Cari guru berdasarkan nama atau NIP..."
+            placeholder="Cari guru berdasarkan nama, kode guru, atau NIP..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-hidden"
@@ -508,6 +512,7 @@ export default function AdminTeachersPage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <th className="py-3.5 px-6">Nama Guru</th>
+              <th className="py-3.5 px-6">Kode Guru</th>
               <th className="py-3.5 px-6">NIP</th>
               <th className="py-3.5 px-6">Mata Pelajaran</th>
               <th className="py-3.5 px-6">Status / Wali Kelas</th>
@@ -517,14 +522,14 @@ export default function AdminTeachersPage() {
           <tbody className="divide-y divide-slate-100 text-sm">
             {loading ? (
               <tr>
-                <td colSpan={5} className="py-12 text-center text-slate-400">
+                <td colSpan={6} className="py-12 text-center text-slate-400">
                   <Spinner size="md" />
                   <span className="ml-2">Memuat data guru...</span>
                 </td>
               </tr>
             ) : teachers.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-12 text-center text-slate-500">
+                <td colSpan={6} className="py-12 text-center text-slate-500">
                   Tidak ada guru yang sesuai dengan pencarian.
                 </td>
               </tr>
@@ -547,6 +552,15 @@ export default function AdminTeachersPage() {
                         </div>
                       </div>
                     </div>
+                  </td>
+                  <td className="py-4 px-6 font-mono text-xs">
+                    {t.kodeGuru ? (
+                      <span className="inline-flex rounded-md bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700 border border-indigo-200">
+                        {t.kodeGuru}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 italic font-sans">Belum ada</span>
+                    )}
                   </td>
                   <td className="py-4 px-6 font-mono text-xs text-slate-700">
                     {t.nip || "-"}
@@ -857,7 +871,7 @@ export default function AdminTeachersPage() {
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Edit Data Guru</h3>
                 <p className="text-xs text-slate-500">
-                  Ubah informasi profil dan identitas akun pengajar. Penugasan mapel & rombel dikelola oleh Kurikulum.
+                  Ubah informasi profil dan identitas akun pengajar. Penugasan mapel & rombel dikelola di menu Penugasan Mapel.
                 </p>
               </div>
               <button
@@ -888,6 +902,24 @@ export default function AdminTeachersPage() {
                     required
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-hidden"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kode Guru (2 Digit)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={editForm.kodeGuru}
+                    placeholder="Contoh: 04, 88"
+                    onChange={(e) => setEditForm({ ...editForm, kodeGuru: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-800 focus:border-blue-600 focus:outline-hidden"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Tepat 2 digit angka (misal: 04, 88). Angka 0 di depan dipertahankan.
+                  </p>
                 </div>
 
                 <div>

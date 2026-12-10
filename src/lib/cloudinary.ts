@@ -18,8 +18,6 @@ const CATEGORY_MAP: Record<string, { category: MediaCategory; folder: string }> 
   "class-posts": { category: "class-posts", folder: "learnix/class-posts" },
   classes: { category: "class-posts", folder: "learnix/class-posts" },
   "quiz-images": { category: "quiz-images", folder: "learnix/quiz-images" },
-  profiles: { category: "profiles", folder: "learnix/profiles" },
-  avatars: { category: "profiles", folder: "learnix/profiles" },
   general: { category: "general", folder: "learnix/general" },
 };
 
@@ -54,7 +52,6 @@ const DOCUMENT_EXTS = new Set([
 ]);
 
 export const UPLOAD_LIMITS = {
-  PROFILE_IMAGE_BYTES: 5 * 1024 * 1024, // 5 MB
   QUIZ_IMAGE_BYTES: 5 * 1024 * 1024, // 5 MB
   IMAGE_BYTES: 10 * 1024 * 1024, // 10 MB
   VIDEO_BYTES: 100 * 1024 * 1024, // 100 MB
@@ -136,8 +133,8 @@ export function validateUploadFileDescriptor(params: {
     };
   }
 
-  // Strict image-only categories (profiles & quiz-images)
-  if (category === "profiles" || category === "quiz-images") {
+  // Strict image-only category (quiz-images)
+  if (category === "quiz-images") {
     const isImage =
       STRICT_IMAGE_EXTS.has(ext) ||
       mime === "image/png" ||
@@ -152,10 +149,7 @@ export function validateUploadFileDescriptor(params: {
       };
     }
 
-    const limit =
-      category === "profiles"
-        ? UPLOAD_LIMITS.PROFILE_IMAGE_BYTES
-        : UPLOAD_LIMITS.QUIZ_IMAGE_BYTES;
+    const limit = UPLOAD_LIMITS.QUIZ_IMAGE_BYTES;
     if (size > limit) {
       return {
         valid: false,

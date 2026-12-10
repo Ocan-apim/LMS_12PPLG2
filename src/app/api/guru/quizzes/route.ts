@@ -6,6 +6,7 @@ import { calculateQuizMaxRawScore } from "@/lib/quiz-scoring";
 import { isCourseClassArchived } from "@/lib/teacher-subject-assignments";
 import { isSafeQuizImageUrl, sanitizeQuizRichText } from "@/lib/rich-text";
 import { recordTeacherActivity } from "@/lib/teacher-activity-log";
+import { validateQuizForPublish } from "@/lib/quiz-validation";
 
 const MAX_QUIZ_DURATION_MINUTES = 300;
 const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
@@ -87,7 +88,10 @@ export async function POST(req: Request) {
       questions,
       totalPoints,
       dueDate,
+      isPublished,
     } = body;
+
+    const shouldPublish = isPublished !== false;
 
     const resolvedDuration = resolveValidatedDurationSeconds(
       durationMinutes,
@@ -100,9 +104,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!title || !title.trim()) {
+    if (shouldPublish && (!title || !String(title).trim())) {
       return NextResponse.json(
-        { success: false, message: "Judul kuis wajib diisi" },
+        { success: false, message: "Nama kuis wajib diisi." },
         { status: 400 }
       );
     }
@@ -151,9 +155,7 @@ export async function POST(req: Request) {
     }
 
     const sanitizedQuestions = (Array.isArray(questions) ? questions : []).map((q: Record<string, unknown>, idx: number) => {
-      const qText = sanitizeQuizRichText(
-        q?.question ?? q?.prompt ?? `Pertanyaan ${idx + 1}`
-      );
+      const qText = sanitizeQuizRichText(q?.question ?? q?.prompt ?? "");
       const rawPts = q?.points !== undefined && q?.points !== null ? Number(q.points) : 10;
       const rawPtsFalse =
         q?.pointsFalse !== undefined && q?.pointsFalse !== null ? Number(q.pointsFalse) : 0;
@@ -161,21 +163,31 @@ export async function POST(req: Request) {
 
       return {
         id: String(q?.id || `q-${idx + 1}-${Date.now()}`),
-        question: qText || `Pertanyaan ${idx + 1}`,
+        question: qText,
         type: q?.type === "essay" ? ("essay" as const) : ("pilihan_ganda" as const),
         imageUrl: rawImg && isSafeQuizImageUrl(rawImg) ? rawImg : undefined,
-        options: Array.isArray(q?.options) ? q.options.map((o: unknown) => String(o || "").trim()) : [],
-        correctAnswer: q?.correctAnswer !== undefined && q?.correctAnswer !== "" ? q.correctAnswer : 0,
+        options: Array.isArray(q?.options) ? q.options.map((o: unknown) => String(o ?? "").trim()) : [],
+        correctAnswer: q?.correctAnswer !== undefined ? q.correctAnswer : "",
         points: Number.isFinite(rawPts) ? rawPts : 10,
         pointsFalse: Number.isFinite(rawPtsFalse) ? rawPtsFalse : 0,
       };
     });
 
-    if (sanitizedQuestions.length === 0) {
-      return NextResponse.json(
-        { success: false, message: "Kuis wajib memiliki minimal 1 pertanyaan" },
-        { status: 400 }
-      );
+    if (shouldPublish) {
+      const pubValidation = validateQuizForPublish({
+        title: typeof title === "string" ? title : "",
+        questions: sanitizedQuestions,
+      });
+      if (!pubValidation.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: pubValidation.message || "Data kuis belum valid untuk dipublikasikan.",
+            questionErrors: pubValidation.questionErrors,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const maxScoreSummary = calculateQuizMaxRawScore(sanitizedQuestions);
@@ -187,8 +199,10 @@ export async function POST(req: Request) {
           ? Number(totalPoints)
           : 0;
 
+    const cleanTitle = typeof title === "string" ? title.trim() : "";
+
     const quiz = await Quiz.create({
-      title: title.trim(),
+      title: cleanTitle,
       description: body.description ? String(body.description).trim() : undefined,
       teacherId: session.id,
       courseClassId,
@@ -197,30 +211,32 @@ export async function POST(req: Request) {
       totalPoints: rawTotalPoints,
       maxRawPoints: computedMaxRawPoints,
       dueDate: dueDate ? new Date(dueDate) : undefined,
-      isPublished: true,
+      isPublished: shouldPublish,
     });
 
-    // Post to class stream directly referencing the Quiz
-    await ClassPost.create({
-      courseClassId,
-      teacherId: session.id,
-      type: "quiz",
-      title: `Ulangan Harian: ${title.trim()}`,
-      content: `${sanitizedQuestions.length} Soal • Poin Mentah Maksimal: ${rawTotalPoints} (Skala Nilai Akhir: 100)`,
-      refId: quiz._id,
-      comments: [],
-    });
+    if (shouldPublish) {
+      // Post to class stream directly referencing the Quiz
+      await ClassPost.create({
+        courseClassId,
+        teacherId: session.id,
+        type: "quiz",
+        title: `Ulangan Harian: ${cleanTitle}`,
+        content: `${sanitizedQuestions.length} Soal • Poin Mentah Maksimal: ${rawTotalPoints} (Skala Nilai Akhir: 100)`,
+        refId: quiz._id,
+        comments: [],
+      });
 
-    await recordTeacherActivity({
-      teacherId: session.id,
-      teacherName: session.name,
-      activityType: "create_quiz",
-      recordType: "quiz",
-      recordId: quiz._id,
-      recordTitle: quiz.title,
-      courseClassId,
-      description: `Membuat kuis "${quiz.title}" (${sanitizedQuestions.length} soal)`,
-    });
+      await recordTeacherActivity({
+        teacherId: session.id,
+        teacherName: session.name,
+        activityType: "create_quiz",
+        recordType: "quiz",
+        recordId: quiz._id,
+        recordTitle: quiz.title,
+        courseClassId,
+        description: `Membuat kuis "${quiz.title}" (${sanitizedQuestions.length} soal)`,
+      });
+    }
 
     return NextResponse.json({ success: true, data: quiz }, { status: 201 });
   } catch (err: unknown) {

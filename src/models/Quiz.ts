@@ -24,6 +24,16 @@ export interface IQuizComment {
   createdAt: Date;
 }
 
+export interface IQuizRegradeAudit {
+  teacherId: mongoose.Types.ObjectId;
+  questionId: string;
+  previousCorrectAnswer: unknown;
+  newCorrectAnswer: unknown;
+  regradedSubmissionCount: number;
+  status: "completed" | "failed";
+  regradedAt: Date;
+}
+
 export interface IQuiz {
   title: string;
   description?: string;
@@ -36,6 +46,7 @@ export interface IQuiz {
   dueDate?: Date;
   isPublished: boolean;
   comments: IQuizComment[];
+  regradeAuditLogs?: IQuizRegradeAudit[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -71,7 +82,7 @@ const QuizCommentSchema = new Schema<IQuizComment>(
 
 const QuizSchema = new Schema<IQuiz>(
   {
-    title: { type: String, required: true, trim: true },
+    title: { type: String, trim: true, default: "" },
     description: { type: String, trim: true },
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     courseClassId: { type: Schema.Types.ObjectId, ref: "CourseClass", required: true },
@@ -82,6 +93,17 @@ const QuizSchema = new Schema<IQuiz>(
     dueDate: { type: Date },
     isPublished: { type: Boolean, default: true },
     comments: [QuizCommentSchema],
+    regradeAuditLogs: [
+      {
+        teacherId: { type: Schema.Types.ObjectId, ref: "User" },
+        questionId: { type: String },
+        previousCorrectAnswer: { type: Schema.Types.Mixed },
+        newCorrectAnswer: { type: Schema.Types.Mixed },
+        regradedSubmissionCount: { type: Number, default: 0 },
+        status: { type: String, enum: ["completed", "failed"], default: "completed" },
+        regradedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

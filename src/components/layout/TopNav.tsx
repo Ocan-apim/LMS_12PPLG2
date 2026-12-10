@@ -6,7 +6,6 @@ import { Bell, Menu } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import type { Role } from "@/types";
-import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
 
 type TopNavProps = {
   userName: string;
@@ -17,10 +16,9 @@ type TopNavProps = {
 
 export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) {
   const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [studentRombel, setStudentRombel] = useState<string | null>(null);
 
-  // Sync notification unread count and profile avatar for student
+  // Sync notification unread count and student rombel
   useEffect(() => {
     if (role === "siswa") {
       fetch("/api/siswa/notifications")
@@ -36,7 +34,6 @@ export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) 
         .then((res) => res.json())
         .then((json) => {
           if (json.success && json.data?.user) {
-            setPhotoUrl(json.data.user.photoUrl || null);
             setStudentRombel(json.data.user.classId?.name || null);
           }
         })
@@ -127,18 +124,7 @@ export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) 
             </p>
           </div>
           <div className="size-8 rounded-full bg-blue-100 border border-blue-200 overflow-hidden flex items-center justify-center text-xs font-bold text-blue-700">
-            {photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={getOptimizedAvatarUrl(photoUrl, 64)}
-                alt={userName || "Profil"}
-                className="size-full object-cover"
-              />
-            ) : userName ? (
-              userName.charAt(0).toUpperCase()
-            ) : (
-              "U"
-            )}
+            {userName ? userName.charAt(0).toUpperCase() : "U"}
           </div>
         </Link>
       </div>

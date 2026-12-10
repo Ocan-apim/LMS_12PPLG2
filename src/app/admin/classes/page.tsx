@@ -41,6 +41,7 @@ interface ClassItem {
 interface TeacherOption {
   _id: string;
   name: string;
+  kodeGuru?: string;
   nip?: string;
   degree?: string;
   isHomeroomTeacher?: boolean;
@@ -1180,7 +1181,7 @@ export default function AdminClassesPage() {
 
                         return (
                           <option key={t._id} value={t._id} disabled={isAssignedToOther}>
-                            {t.name} {t.degree ? `, ${t.degree}` : ""} {t.nip ? `(${t.nip})` : ""}
+                            {t.name}{t.degree ? `, ${t.degree}` : ""}{t.kodeGuru ? ` (${t.kodeGuru})` : ""}{t.nip ? ` — NIP ${t.nip}` : ""}
                             {isAssignedToOther ? ` (Sudah Walas ${assignedClass?.name})` : ""}
                           </option>
                         );

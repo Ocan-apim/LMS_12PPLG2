@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { AdminAcademicYears } from "@/components/admin/AdminAcademicYears";
 
-export default function DeprecatedAdminAcademicYearsPage() {
-  redirect("/admin");
+export default function AdminAcademicYearsPage() {
+  return <AdminAcademicYears />;
 }

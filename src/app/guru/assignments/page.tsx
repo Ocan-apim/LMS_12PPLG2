@@ -46,9 +46,25 @@ interface TeacherClass {
   code: string;
 }
 
+interface DraftQuizItem {
+  _id: string;
+  title: string;
+  courseClassId?: {
+    _id: string;
+    name: string;
+    code?: string;
+  } | null;
+  questions?: Array<unknown>;
+  isPublished: boolean;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
 export default function GuruAssignmentsPage() {
   const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
+  const [draftQuizzes, setDraftQuizzes] = useState<DraftQuizItem[]>([]);
   const [classes, setClasses] = useState<TeacherClass[]>([]);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,13 +93,17 @@ export default function GuruAssignmentsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [assignRes, classRes] = await Promise.all([
+      const [assignRes, classRes, quizRes] = await Promise.all([
         fetch("/api/guru/assignments"),
         fetch("/api/guru/classes"),
+        fetch("/api/guru/quizzes"),
       ]);
 
-      const assignJson = await assignRes.json();
-      const classJson = await classRes.json();
+      const [assignJson, classJson, quizJson] = await Promise.all([
+        assignRes.json(),
+        classRes.json(),
+        quizRes.json(),
+      ]);
 
       if (assignJson.success) setAssignments(assignJson.data);
       else setError(assignJson.message || "Gagal memuat daftar tugas");
@@ -92,6 +112,12 @@ export default function GuruAssignmentsPage() {
         setClasses(classJson.data);
         // Default filter all classes selected
         setFilterClassIds(classJson.data.map((c: TeacherClass) => c._id));
+      }
+
+      if (quizJson.success && Array.isArray(quizJson.data)) {
+        setDraftQuizzes(
+          (quizJson.data as DraftQuizItem[]).filter((q) => q.isPublished === false)
+        );
       }
     } catch {
       setError("Terjadi kesalahan jaringan saat memuat daftar tugas");
@@ -104,6 +130,26 @@ export default function GuruAssignmentsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadData();
   }, []);
+
+  async function handleDeleteDraftQuiz(draftId: string) {
+    if (!confirm("Hapus draf kuis ini secara permanen?")) return;
+    setDeletingDraftId(draftId);
+    try {
+      const res = await fetch(`/api/guru/quizzes/${draftId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (json.success) {
+        setDraftQuizzes((prev) => prev.filter((q) => q._id !== draftId));
+      } else {
+        alert(json.message || "Gagal menghapus draf kuis");
+      }
+    } catch {
+      alert("Terjadi kesalahan saat menghapus draf kuis");
+    } finally {
+      setDeletingDraftId(null);
+    }
+  }
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
@@ -243,6 +289,84 @@ export default function GuruAssignmentsPage() {
           </Link>
         </div>
       </div>
+
+      {/* Draf Kuis Section */}
+      {!loading && draftQuizzes.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-amber-100 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                Draf Kuis ({draftQuizzes.length})
+              </span>
+              <p className="text-xs text-slate-600">
+                Kuis yang disimpan sebagai draf belum terlihat oleh siswa. Klik untuk melanjutkan pengeditan atau publikasi.
+              </p>
+            </div>
+            <Link
+              href="/guru/quizzes/new"
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              + Buat Kuis Baru
+            </Link>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {draftQuizzes.map((dq) => (
+              <div
+                key={dq._id}
+                className="flex flex-col justify-between rounded-xl border border-amber-200/80 bg-white p-4 shadow-xs gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                      Draf
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {Array.isArray(dq.questions) ? dq.questions.length : 0} Soal
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    {dq.title?.trim() || "Draf Kuis Tanpa Judul"}
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate">
+                    Kelas: {dq.courseClassId?.name || "-"}
+                  </p>
+                  {dq.updatedAt && (
+                    <p className="text-[11px] text-slate-400">
+                      Diperbarui:{" "}
+                      {new Date(dq.updatedAt).toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <Link
+                    href={`/guru/quizzes/${dq._id}/edit`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
+                  >
+                    <Pencil className="size-3" />
+                    <span>Lanjutkan Edit</span>
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={deletingDraftId === dq._id}
+                    onClick={() => handleDeleteDraftQuiz(dq._id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition"
+                    title="Hapus Draf"
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>Hapus</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Table Card matching Figma Page 3 Bottom Left */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">

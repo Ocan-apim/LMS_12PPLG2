@@ -13,7 +13,7 @@ import {
   type ExistingTeacherContext,
   type TeacherImportRawRow,
 } from "@/lib/admin-excel";
-import { ClassModel, Subject, User } from "@/models";
+import { ClassModel, Subject, User, ensureUserKodeGuruIndex } from "@/models";
 
 async function generateUniqueTeacherEmail(
   loginUsername: string,
@@ -67,13 +67,19 @@ export async function POST(req: Request) {
           homeroomTeacherId?: { _id: mongoose.Types.ObjectId; name?: string } | null;
         }>
       >,
-      User.find({ nip: { $exists: true, $nin: [null, ""] } })
+      User.find({
+        $or: [
+          { nip: { $exists: true, $nin: [null, ""] } },
+          { kodeGuru: { $exists: true, $nin: [null, ""] } },
+        ],
+      })
         .populate("homeroomClassId", "name")
-        .select("_id name nip role subjects homeroomClassId")
+        .select("_id name kodeGuru nip role subjects homeroomClassId")
         .lean() as unknown as Promise<
         Array<{
           _id: mongoose.Types.ObjectId;
           name: string;
+          kodeGuru?: string;
           nip?: string;
           role: string;
           subjects?: mongoose.Types.ObjectId[];
@@ -112,14 +118,14 @@ export async function POST(req: Request) {
     }));
 
     const existingUsersByNip = new Map<string, ExistingTeacherContext>();
+    const existingUsersByKodeGuru = new Map<string, ExistingTeacherContext>();
     for (const u of existingNipUsers) {
-      const normalized = normalizeTextKey(normalizeNip(u.nip));
-      if (!normalized) continue;
       const uid = String(u._id);
       const classWalas = activeWalasByTeacherId.get(uid);
-      existingUsersByNip.set(normalized, {
+      const ctx: ExistingTeacherContext = {
         id: uid,
         name: u.name,
+        kodeGuru: u.kodeGuru || null,
         nip: normalizeNip(u.nip),
         role: u.role,
         subjectIds: Array.isArray(u.subjects)
@@ -130,11 +136,19 @@ export async function POST(req: Request) {
           (u.homeroomClassId?._id ? String(u.homeroomClassId._id) : null),
         homeroomClassName:
           classWalas?.name || u.homeroomClassId?.name || null,
-      });
+      };
+      const normalized = normalizeTextKey(normalizeNip(u.nip));
+      if (normalized) {
+        existingUsersByNip.set(normalized, ctx);
+      }
+      if (u.kodeGuru && u.kodeGuru.trim()) {
+        existingUsersByKodeGuru.set(u.kodeGuru.trim(), ctx);
+      }
     }
 
     const validation = validateTeacherImportRows(rows, {
       existingUsersByNip,
+      existingUsersByKodeGuru,
       subjects: subjectContexts,
       rombels: rombelContexts,
     });
@@ -156,6 +170,8 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+
+    await ensureUserKodeGuruIndex();
 
     const defaultPasswordHash = await bcrypt.hash("password123", 10);
     const now = new Date();
@@ -191,6 +207,7 @@ export async function POST(req: Request) {
           isActivated: false,
           mustChangePassword: true,
           activatedAt: null,
+          kodeGuru: group.kodeGuru,
           nip: group.nip,
           subjects: newSubjectObjectIds,
           joinDate: now,
@@ -234,11 +251,19 @@ export async function POST(req: Request) {
           };
         }
 
+        const setOps: Record<string, unknown> = {};
+        if (group.kodeGuru && !existingUsersByKodeGuru.has(group.kodeGuru)) {
+          const existingByNip = existingUsersByNip.get(normalizeTextKey(group.nip));
+          if (!existingByNip?.kodeGuru) {
+            setOps.kodeGuru = group.kodeGuru;
+          }
+        }
         if (group.waliKelasAction === "assign" && group.waliKelasId) {
-          updateOps.$set = {
-            isHomeroomTeacher: true,
-            homeroomClassId: new mongoose.Types.ObjectId(group.waliKelasId),
-          };
+          setOps.isHomeroomTeacher = true;
+          setOps.homeroomClassId = new mongoose.Types.ObjectId(group.waliKelasId);
+        }
+        if (Object.keys(setOps).length > 0) {
+          updateOps.$set = setOps;
         }
 
         if (Object.keys(updateOps).length > 0) {
@@ -277,6 +302,21 @@ export async function POST(req: Request) {
       },
     });
   } catch (err: unknown) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Impor dibatalkan karena konflik keunikan Kode Guru, NIP, atau email di database.",
+        },
+        { status: 409 }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Gagal memproses impor guru";
     return NextResponse.json({ success: false, message }, { status: 500 });

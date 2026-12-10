@@ -78,20 +78,6 @@ export function getOptimizedImageUrl(
 }
 
 /**
- * Returns an optimized square avatar URL with face-aware cropping.
- */
-export function getOptimizedAvatarUrl(url?: string | null, size = 160): string {
-  return getOptimizedImageUrl(url, {
-    width: size,
-    height: size,
-    crop: "fill",
-    gravity: "face",
-    quality: "auto",
-    format: "auto",
-  });
-}
-
-/**
  * Returns an optimized Cloudinary video delivery URL (`f_auto,q_auto`).
  * Non-Cloudinary or non-video URLs are returned unchanged.
  */

@@ -22,6 +22,10 @@ import {
 } from "lucide-react";
 import { QuizRichTextEditor } from "@/components/quiz/QuizRichTextEditor";
 import { stripRichTextToPlain } from "@/lib/rich-text";
+import {
+  validateQuizForPublish,
+  type QuestionValidationError,
+} from "@/lib/quiz-validation";
 
 const MAX_QUIZ_MINUTES = 300;
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
@@ -118,7 +122,7 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
     {
       id: "q-3",
       type: "essay",
-      prompt: "Soal kosong...",
+      prompt: "",
       options: [],
       correctAnswer: "",
       points: 10,
@@ -126,8 +130,15 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
   ]);
 
   const [publishing, setPublishing] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState(false);
+  const [isPublished, setIsPublished] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState("");
+  const [titleError, setTitleError] = useState<string | undefined>(undefined);
+  const [questionErrors, setQuestionErrors] = useState<
+    Record<number, QuestionValidationError>
+  >({});
   const [isImporting, setIsImporting] = useState(false);
   const [importSuccessMessage, setImportSuccessMessage] = useState<string | null>(null);
   const [showFormatGuide, setShowFormatGuide] = useState(false);
@@ -173,6 +184,7 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
 
         const qz = json.data;
         setQuizTitle(qz.title || "");
+        setIsPublished(qz.isPublished !== false);
         const clsId =
           typeof qz.courseClassId === "object" && qz.courseClassId?._id
             ? String(qz.courseClassId._id)
@@ -292,18 +304,17 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
   }
 
   function handleAddQuestion() {
-    const nextNum = questions.length + 1;
     const newQ: QuestionItem = {
       id: `q-${Date.now()}`,
       type: "pilihan_ganda",
-      prompt: `Soal ${nextNum}...`,
+      prompt: "",
       options: [
         { key: "A", badgeColor: "bg-red-500", text: "" },
         { key: "B", badgeColor: "bg-blue-600", text: "" },
         { key: "C", badgeColor: "bg-amber-500", text: "" },
         { key: "D", badgeColor: "bg-green-600", text: "" },
       ],
-      correctAnswer: "A",
+      correctAnswer: "",
       points: 10,
     };
     setQuestions([...questions, newQ]);
@@ -453,9 +464,10 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
     updateActiveQuestion({ options: rekeyed, correctAnswer: newCorrect });
   }
 
-  async function handlePublishQuiz() {
+  async function handleSaveQuiz(publish: boolean) {
     setError("");
-    const title = quizTitle.trim() || "Ulangan Harian / Kuis";
+    setTitleError(undefined);
+    setQuestionErrors({});
 
     if (!selectedClassId) {
       setError("Pilih kelas tujuan terlebih dahulu");
@@ -472,38 +484,55 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
       return;
     }
 
-    if (questions.length === 0) {
-      setError("Kuis harus memiliki minimal 1 soal");
-      return;
+    const letterMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 };
+    const durationSeconds = Math.round(parsedMinutes * 60);
+    const totalPoints = questions.reduce((acc, q) => acc + (q.points || 10), 0);
+
+    const formattedQuestions = questions.map((q, idx) => {
+      const correctIdx =
+        q.correctAnswer && letterMap[q.correctAnswer] !== undefined
+          ? letterMap[q.correctAnswer]
+          : "";
+      return {
+        id: q.id || `q-${idx + 1}-${Date.now()}`,
+        question: (q.prompt || "").trim(),
+        type: q.type || "pilihan_ganda",
+        imageUrl: q.imageUrl || undefined,
+        options:
+          q.type === "pilihan_ganda"
+            ? q.options.map((o) => (o.text || "").trim())
+            : [],
+        correctAnswer: q.type === "pilihan_ganda" ? correctIdx : "",
+        points: Number.isFinite(Number(q.points)) ? Number(q.points) : 10,
+        pointsFalse: Number.isFinite(Number(q.pointsFalse))
+          ? Number(q.pointsFalse)
+          : 0,
+      };
+    });
+
+    if (publish) {
+      const validation = validateQuizForPublish({
+        title: quizTitle,
+        questions: formattedQuestions,
+      });
+      if (!validation.valid) {
+        setTitleError(validation.titleError);
+        setQuestionErrors(validation.questionErrors);
+        setError(validation.message || "Data kuis belum lengkap.");
+        const firstBadIdx = Object.keys(validation.questionErrors)
+          .map(Number)
+          .sort((a, b) => a - b)[0];
+        if (firstBadIdx !== undefined) {
+          setActiveQuestionIndex(firstBadIdx);
+        }
+        return;
+      }
     }
 
-    setPublishing(true);
+    if (publish) setPublishing(true);
+    else setSavingDraft(true);
+
     try {
-      const totalPoints = questions.reduce((acc, q) => acc + (q.points || 10), 0);
-      const letterMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 };
-      const durationSeconds = Math.round(parsedMinutes * 60);
-
-      const formattedQuestions = questions.map((q, idx) => {
-        const correctIdx =
-          letterMap[q.correctAnswer] ??
-          (typeof q.correctAnswer === "number" ? q.correctAnswer : 0);
-        return {
-          id: q.id || `q-${idx + 1}-${Date.now()}`,
-          question: (q.prompt || `Pertanyaan ${idx + 1}`).trim(),
-          type: q.type || "pilihan_ganda",
-          imageUrl: q.imageUrl || undefined,
-          options:
-            q.type === "pilihan_ganda"
-              ? q.options.map((o) => (o.text || "").trim())
-              : [],
-          correctAnswer: q.type === "pilihan_ganda" ? correctIdx : "",
-          points: Number.isFinite(Number(q.points)) ? Number(q.points) : 10,
-          pointsFalse: Number.isFinite(Number(q.pointsFalse))
-            ? Number(q.pointsFalse)
-            : 0,
-        };
-      });
-
       const endpoint = isEditMode
         ? `/api/guru/quizzes/${editQuizId}`
         : "/api/guru/quizzes";
@@ -513,30 +542,60 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title,
+          title: quizTitle.trim(),
           courseClassId: selectedClassId,
           durationMinutes: parsedMinutes,
           durationSeconds,
           totalPoints,
           questions: formattedQuestions,
+          isPublished: publish,
         }),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan kuis");
+        if (json.questionErrors) {
+          setQuestionErrors(json.questionErrors);
+        }
       } else {
         sessionUploadedUrlsRef.current.clear();
-        if (isEditMode) {
+        setIsPublished(publish);
+        if (publish && isEditMode) {
           router.push(`/guru/assignments/${editQuizId}`);
         } else {
           router.push(`/guru/classes/${selectedClassId}`);
         }
+        router.refresh();
       }
     } catch {
       setError("Terjadi kesalahan sistem");
     } finally {
       setPublishing(false);
+      setSavingDraft(false);
+    }
+  }
+
+  async function handleDeleteDraft() {
+    if (!isEditMode || !editQuizId || isPublished) return;
+    if (!confirm("Hapus draf kuis ini secara permanen?")) return;
+    setDeletingDraft(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/guru/quizzes/${editQuizId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setError(json.message || "Gagal menghapus draf kuis");
+      } else {
+        router.push(`/guru/classes/${selectedClassId}`);
+        router.refresh();
+      }
+    } catch {
+      setError("Terjadi kesalahan saat menghapus draf kuis");
+    } finally {
+      setDeletingDraft(false);
     }
   }
 
@@ -634,16 +693,39 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
       {/* Top Header Row */}
       <div className="space-y-3">
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">
-            {isEditMode ? "Edit Judul Kuis" : "Judul Kuis"}
-          </label>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-xs font-bold text-slate-700">
+              {isEditMode ? "Edit Judul Kuis" : "Judul Kuis"}
+            </label>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
+                isPublished
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}
+            >
+              {isPublished ? "Status: Terbit" : "Status: Draf"}
+            </span>
+          </div>
           <input
             type="text"
             placeholder="Masukkan judul kuis di sini..."
             value={quizTitle}
-            onChange={(e) => setQuizTitle(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none transition shadow-xs"
+            onChange={(e) => {
+              setQuizTitle(e.target.value);
+              if (titleError) setTitleError(undefined);
+            }}
+            className={`w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none transition shadow-xs ${
+              titleError
+                ? "border-rose-400 focus:border-rose-500"
+                : "border-slate-200 focus:border-blue-500"
+            }`}
           />
+          {titleError && (
+            <p className="mt-1 text-[11px] font-semibold text-rose-600">
+              {titleError}
+            </p>
+          )}
         </div>
 
         {/* Toolbar row with Numeric Minutes Input, Points, Type Dropdown, and Publikasi Button */}
@@ -794,21 +876,47 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
             )}
           </div>
 
-          {/* Publikasi / Simpan Perubahan Button */}
-          <button
-            type="button"
-            onClick={handlePublishQuiz}
-            disabled={publishing || uploadingImage}
-            className="rounded-xl bg-blue-600 px-6 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition disabled:opacity-50 cursor-pointer"
-          >
-            {publishing
-              ? isEditMode
-                ? "Menyimpan..."
-                : "Mempublikasikan..."
-              : isEditMode
-                ? "Simpan Perubahan"
-                : "Publikasi"}
-          </button>
+          {/* Draft & Publish Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
+            {isEditMode && !isPublished && (
+              <button
+                type="button"
+                onClick={handleDeleteDraft}
+                disabled={deletingDraft || savingDraft || publishing}
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50 cursor-pointer"
+              >
+                {deletingDraft ? "Menghapus..." : "Hapus Draf"}
+              </button>
+            )}
+
+            {(!isEditMode || !isPublished) && (
+              <button
+                type="button"
+                onClick={() => handleSaveQuiz(false)}
+                disabled={savingDraft || publishing || uploadingImage}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition disabled:opacity-50 cursor-pointer"
+              >
+                {savingDraft ? "Menyimpan Draf..." : "Simpan Draf"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleSaveQuiz(true)}
+              disabled={publishing || savingDraft || uploadingImage}
+              className="rounded-xl bg-blue-600 px-6 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition disabled:opacity-50 cursor-pointer"
+            >
+              {publishing
+                ? isEditMode
+                  ? "Menyimpan..."
+                  : "Mempublikasikan..."
+                : isEditMode && isPublished
+                  ? "Simpan Perubahan"
+                  : isEditMode && !isPublished
+                    ? "Publikasikan Draf"
+                    : "Publikasi"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -833,13 +941,16 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
           <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
             {questions.map((q, idx) => {
               const isActive = idx === activeQuestionIndex;
+              const hasQErr = Boolean(questionErrors[idx]);
               const previewText = stripRichTextToPlain(q.prompt) || "Soal kosong...";
               return (
                 <div
                   key={q.id}
                   onClick={() => setActiveQuestionIndex(idx)}
                   className={`relative cursor-pointer rounded-2xl p-3.5 transition-all border ${
-                    isActive
+                    hasQErr
+                      ? "border-rose-400 bg-rose-50/70 text-rose-950 shadow-xs"
+                      : isActive
                       ? "border-blue-500 bg-blue-100/90 text-blue-950 shadow-xs"
                       : "border-slate-200 bg-white hover:border-slate-300 text-slate-800 shadow-xs"
                   }`}
@@ -892,6 +1003,20 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
 
         {/* Right Column: Question Content Editor */}
         <div className="lg:col-span-9 space-y-4">
+          {questionErrors[activeQuestionIndex] && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 space-y-0.5">
+              {questionErrors[activeQuestionIndex].question && (
+                <p>• {questionErrors[activeQuestionIndex].question}</p>
+              )}
+              {questionErrors[activeQuestionIndex].options && (
+                <p>• {questionErrors[activeQuestionIndex].options}</p>
+              )}
+              {questionErrors[activeQuestionIndex].correctAnswer && (
+                <p>• {questionErrors[activeQuestionIndex].correctAnswer}</p>
+              )}
+            </div>
+          )}
+
           {/* Rich-Text Question Editor with Functional B, I, U & Tambah Gambar */}
           <QuizRichTextEditor
             questionKey={activeQuestion.id}

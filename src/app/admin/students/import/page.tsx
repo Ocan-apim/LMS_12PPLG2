@@ -18,6 +18,11 @@ import {
 } from "lucide-react";
 import { Button, Spinner } from "@/components/ui";
 import * as XLSX from "xlsx";
+import {
+  cleanStudentIdentifier,
+  validateStudentImportRow,
+  type StudentImportDepartmentRef,
+} from "@/lib/student-import-validation";
 
 interface PreviewRow {
   index: number;
@@ -93,141 +98,10 @@ function validateRowData(
     tempatLahir: string;
     tanggalLahir: string;
   },
-  otherRows?: Array<{ index: number; name: string; nis: string; nisn: string }>
+  otherRows?: Array<{ index: number; name: string; nis: string; nisn: string }>,
+  validDepartments?: StudentImportDepartmentRef[]
 ) {
-  const errors: string[] = [];
-  const fieldErrors: Record<string, string> = {};
-
-  // 1. Nama
-  if (!r.name?.trim()) {
-    errors.push("Nama siswa wajib diisi");
-    fieldErrors.name = "Nama wajib diisi";
-  }
-
-  // 2. NIS (9 digit)
-  let cleanNis = r.nis?.toString().trim().replace(/\.0+$/, "") || "";
-  if (/^\d{1,9}$/.test(cleanNis) && cleanNis.length < 9) {
-    cleanNis = cleanNis.padStart(9, "0");
-  }
-  if (!cleanNis) {
-    errors.push("NIS wajib diisi");
-    fieldErrors.nis = "NIS wajib diisi";
-  } else if (!/^\d{9}$/.test(cleanNis)) {
-    errors.push("NIS harus tepat 9 digit angka");
-    fieldErrors.nis = "NIS harus 9 digit";
-  } else if (otherRows) {
-    const duplicateRow = otherRows.find((o) => o.nis && o.nis.trim() === cleanNis);
-    if (duplicateRow) {
-      const studentLabel = r.name?.trim() || "namasiswa";
-      const dupLabel = duplicateRow.name?.trim() || "siti budi";
-      const msg = `Siswa: "${dupLabel}" dengan "${studentLabel}" memiliki nis yang sama! Akun "${studentLabel}" gagal diunggah.`;
-      errors.push(msg);
-      fieldErrors.nis = "NIS duplikat";
-    }
-  }
-
-  // 3. NISN (10 digit)
-  let cleanNisn = r.nisn?.toString().trim().replace(/\.0+$/, "") || "";
-  if (/^\d{1,10}$/.test(cleanNisn) && cleanNisn.length < 10) {
-    cleanNisn = cleanNisn.padStart(10, "0");
-  }
-  if (!cleanNisn) {
-    errors.push("NISN wajib diisi");
-    fieldErrors.nisn = "NISN wajib diisi";
-  } else if (!/^\d{10}$/.test(cleanNisn)) {
-    errors.push("NISN harus tepat 10 digit angka");
-    fieldErrors.nisn = "NISN harus 10 digit";
-  } else if (otherRows) {
-    const duplicateRow = otherRows.find((o) => o.nisn && o.nisn.trim() === cleanNisn);
-    if (duplicateRow) {
-      const studentLabel = r.name?.trim() || "namasiswa";
-      const dupLabel = duplicateRow.name?.trim() || "siti budi";
-      const msg = `Siswa: "${dupLabel}" dengan "${studentLabel}" memiliki nisn yang sama! Akun "${studentLabel}" gagal diunggah.`;
-      errors.push(msg);
-      fieldErrors.nisn = "NISN duplikat";
-    }
-  }
-
-  // 3. Kelas (X, XI, XII)
-  const k = r.kelas?.toString().trim().toUpperCase();
-  if (!k) {
-    errors.push("Kelas wajib diisi");
-    fieldErrors.kelas = "Kelas wajib diisi";
-  } else if (k !== "X" && k !== "XI" && k !== "XII") {
-    errors.push("Kelas harus X, XI, atau XII");
-    fieldErrors.kelas = "Harus X, XI, atau XII";
-  }
-
-  // 4. Jurusan
-  if (!r.jurusan?.trim()) {
-    errors.push("Jurusan wajib diisi");
-    fieldErrors.jurusan = "Jurusan wajib diisi";
-  }
-
-  // 5. Rombel
-  const rombelNum = parseInt(r.rombel?.toString().trim(), 10);
-  if (!r.rombel?.toString().trim()) {
-    errors.push("Rombel wajib diisi");
-    fieldErrors.rombel = "Rombel wajib diisi";
-  } else if (isNaN(rombelNum) || rombelNum < 1) {
-    errors.push("Rombel harus berupa angka rombel");
-    fieldErrors.rombel = "Harus berupa angka";
-  }
-
-  // 6. Kelamin
-  const g = r.kelamin?.toString().trim();
-  if (!g) {
-    errors.push("Jenis kelamin wajib diisi");
-    fieldErrors.kelamin = "Jenis kelamin wajib diisi";
-  } else if (g !== "Laki-laki" && g !== "Perempuan") {
-    errors.push("Jenis kelamin harus Laki-laki atau Perempuan");
-    fieldErrors.kelamin = "Harus Laki-laki / Perempuan";
-  }
-
-  // 7. Tempat Lahir
-  const cleanTempatLahir = r.tempatLahir?.toString().trim() || "";
-  if (!cleanTempatLahir) {
-    errors.push("Tempat lahir wajib diisi");
-    fieldErrors.tempatLahir = "Tempat lahir wajib diisi";
-  } else if (/\d/.test(cleanTempatLahir)) {
-    errors.push("Tempat lahir tidak boleh mengandung angka, harus berupa teks nama kota/daerah");
-    fieldErrors.tempatLahir = "Tidak boleh angka";
-  }
-
-  // 8. Tanggal Lahir (day-month-year)
-  const dmy = r.tanggalLahir?.toString().trim();
-  if (!dmy) {
-    errors.push("Tanggal lahir wajib diisi");
-    fieldErrors.tanggalLahir = "Tanggal lahir wajib diisi";
-  } else {
-    const match = dmy.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-    if (!match) {
-      errors.push("Format tanggal lahir harus DD/MM/YYYY (contoh: 29/02/2000)");
-      fieldErrors.tanggalLahir = "Format harus DD/MM/YYYY";
-    } else {
-      const day = parseInt(match[1], 10);
-      const month = parseInt(match[2], 10);
-      const year = parseInt(match[3], 10);
-      if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1950 || year > 2030) {
-        errors.push("Tanggal kalender tidak valid");
-        fieldErrors.tanggalLahir = "Tanggal tidak valid";
-      } else {
-        const dt = new Date(Date.UTC(year, month - 1, day));
-        if (dt.getUTCDate() !== day || dt.getUTCMonth() !== month - 1) {
-          errors.push("Tanggal kalender tidak valid");
-          fieldErrors.tanggalLahir = "Tanggal tidak valid";
-        }
-      }
-    }
-  }
-
-  const isValid = errors.length === 0;
-  return {
-    isValid,
-    status: isValid ? ("VALID" as const) : ("ERROR" as const),
-    errors,
-    fieldErrors,
-  };
+  return validateStudentImportRow(r, { otherRows, validDepartments });
 }
 
 export default function AdminImportStudentsPage() {
@@ -239,6 +113,7 @@ export default function AdminImportStudentsPage() {
   const [loading, setLoading] = useState(false);
   const [filterOnlyErrors, setFilterOnlyErrors] = useState(false);
   const [rows, setRows] = useState<PreviewRow[]>([]);
+  const [validDepartments, setValidDepartments] = useState<StudentImportDepartmentRef[]>([]);
   const [validCount, setValidCount] = useState(0);
   const [errorCount, setErrorCount] = useState(0);
   const [showErrorAlertModal, setShowErrorAlertModal] = useState(false);
@@ -389,16 +264,8 @@ export default function AdminImportStudentsPage() {
           normalizedKelamin = "Perempuan";
         }
 
-        let cleanNisVal = getVal(nisIdx).toString().trim().replace(/\.0+$/, "");
-        let cleanNisnVal = getVal(nisnIdx).toString().trim().replace(/\.0+$/, "");
-
-        // Auto-pad leading zero if stripped by Excel (NIS is 9 digits, NISN is 10 digits)
-        if (/^\d{1,9}$/.test(cleanNisVal) && cleanNisVal.length < 9) {
-          cleanNisVal = cleanNisVal.padStart(9, "0");
-        }
-        if (/^\d{1,10}$/.test(cleanNisnVal) && cleanNisnVal.length < 10) {
-          cleanNisnVal = cleanNisnVal.padStart(10, "0");
-        }
+        const cleanNisVal = cleanStudentIdentifier(getVal(nisIdx));
+        const cleanNisnVal = cleanStudentIdentifier(getVal(nisnIdx));
 
         parsedRows.push({
           name: getVal(nameIdx).toString().trim(),
@@ -423,6 +290,7 @@ export default function AdminImportStudentsPage() {
       const json = await res.json();
       if (json.success) {
         setRows(json.data.rows);
+        setValidDepartments(json.data.validDepartments || []);
         setValidCount(json.data.validCount);
         setErrorCount(json.data.errorCount);
         setStep(2);
@@ -460,7 +328,7 @@ export default function AdminImportStudentsPage() {
       // Recalculate validation for all rows with inter-row uniqueness check
       const revalidated = updated.map((r) => {
         const otherRows = updated.filter((o) => o.index !== r.index);
-        const validation = validateRowData(r, otherRows);
+        const validation = validateRowData(r, otherRows, validDepartments);
         return {
           ...r,
           isValid: validation.isValid,
@@ -504,6 +372,28 @@ export default function AdminImportStudentsPage() {
       if (json.success) {
         setStep(3);
       } else {
+        if (Array.isArray(json.data?.rows)) {
+          const serverRowMap = new Map<number, PreviewRow>(
+            (json.data.rows as PreviewRow[]).map((sr) => [sr.index, sr])
+          );
+          setRows((prev) => {
+            const merged = prev.map((existing) => {
+              const serverRow = serverRowMap.get(existing.index);
+              if (!serverRow) return existing;
+              return {
+                ...existing,
+                isValid: serverRow.isValid,
+                status: serverRow.status,
+                errors: serverRow.errors || [],
+                fieldErrors: serverRow.fieldErrors || {},
+              };
+            });
+            const nextValid = merged.filter((r) => r.isValid).length;
+            setValidCount(nextValid);
+            setErrorCount(merged.length - nextValid);
+            return merged;
+          });
+        }
         setServerErrorMsg(json.message || "Gagal menyimpan data impor.");
         setShowErrorAlertModal(true);
       }
@@ -676,11 +566,6 @@ export default function AdminImportStudentsPage() {
                   <ArrowRight className="size-4 text-slate-400" />
                 </button>
               </div>
-
-              <div className="rounded-lg bg-blue-50/70 p-3 text-xs text-blue-900 leading-relaxed border border-blue-100">
-                <strong>Struktur Header:</strong><br />
-                <code>name;nis;nisn;kelas;jurusan;rombel;kelamin;tempatLahir;TanggalLahir</code>
-              </div>
             </div>
           </div>
         </div>
@@ -770,6 +655,7 @@ export default function AdminImportStudentsPage() {
                         <input
                           type="text"
                           value={r.name}
+                          title={r.fieldErrors?.name || ""}
                           placeholder={hasNameError ? "INVALID" : ""}
                           onChange={(e) => handleCellChange(r.index, "name", e.target.value)}
                           className={`w-full rounded-md px-2 py-1 text-xs font-medium transition ${
@@ -784,13 +670,13 @@ export default function AdminImportStudentsPage() {
                       <td className="py-3 px-3 text-center">
                         <input
                           type="text"
-                          maxLength={9}
                           value={r.nis || ""}
+                          title={r.fieldErrors?.nis || ""}
                           placeholder={hasNisError ? "INVALID" : ""}
                           onChange={(e) =>
-                            handleCellChange(r.index, "nis", e.target.value.replace(/\D/g, ""))
+                            handleCellChange(r.index, "nis", e.target.value)
                           }
-                          className={`w-24 text-center rounded-md px-2 py-1 text-xs font-mono transition ${
+                          className={`w-28 text-center rounded-md px-2 py-1 text-xs font-mono transition ${
                             hasNisError
                               ? "border border-rose-300 bg-rose-50/80 text-rose-700 font-semibold focus:outline-rose-500 placeholder-rose-400"
                               : "border border-transparent bg-transparent hover:border-slate-300 text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-hidden"
@@ -802,11 +688,11 @@ export default function AdminImportStudentsPage() {
                       <td className="py-3 px-3 text-center">
                         <input
                           type="text"
-                          maxLength={10}
                           value={r.nisn || ""}
+                          title={r.fieldErrors?.nisn || ""}
                           placeholder={hasNisnError ? "INVALID" : ""}
                           onChange={(e) =>
-                            handleCellChange(r.index, "nisn", e.target.value.replace(/\D/g, ""))
+                            handleCellChange(r.index, "nisn", e.target.value)
                           }
                           className={`w-28 text-center rounded-md px-2 py-1 text-xs font-mono transition ${
                             hasNisnError
@@ -836,6 +722,7 @@ export default function AdminImportStudentsPage() {
                         <input
                           type="text"
                           value={r.jurusan}
+                          title={r.fieldErrors?.jurusan || ""}
                           placeholder={hasJurusanError ? "INVALID" : ""}
                           onChange={(e) =>
                             handleCellChange(r.index, "jurusan", e.target.value.toUpperCase())

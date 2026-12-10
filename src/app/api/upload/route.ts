@@ -42,10 +42,7 @@ export async function POST(req: Request) {
 
     const { category, folder } = resolveUploadCategory(entityType);
 
-    if (
-      ["kurikulum", "kepsek"].includes(session.role) &&
-      category !== "profiles"
-    ) {
+    if (["kurikulum", "kepsek"].includes(session.role)) {
       return NextResponse.json(
         { success: false, message: "Akses ditolak untuk kategori unggahan ini" },
         { status: 403 }
@@ -54,7 +51,7 @@ export async function POST(req: Request) {
 
     if (
       session.role === "siswa" &&
-      !["submissions", "profiles", "general"].includes(category)
+      !["submissions", "general"].includes(category)
     ) {
       return NextResponse.json(
         { success: false, message: "Akses ditolak untuk kategori unggahan ini" },

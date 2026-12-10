@@ -3,8 +3,18 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { User, ClassModel, Department, CourseClass } from "@/models";
+import {
+  cleanStudentIdentifier,
+  isValidStudentNameCapitalization,
+  NIS_EXACT_REGEX,
+  NISN_EXACT_REGEX,
+  normalizeStudentGender,
+  normalizeStudentGrade,
+  parseDMYDateStrict,
+} from "@/lib/student-import-validation";
 
 export interface ImportRowPayload {
+  index?: number;
   name?: string;
   nis?: string;
   nisn?: string;
@@ -14,44 +24,6 @@ export interface ImportRowPayload {
   kelamin?: string;
   tempatLahir?: string;
   tanggalLahir?: string;
-}
-
-function parseDMYDate(dmy?: string): Date | null {
-  if (!dmy || typeof dmy !== "string") return null;
-  const match = dmy.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (!match) return null;
-  const day = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10);
-  const year = parseInt(match[3], 10);
-  if (month < 1 || month > 12) return null;
-  if (year < 1950 || year > 2030) return null;
-  if (day < 1 || day > 31) return null;
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return date;
-}
-
-function normalizeGrade(val?: string): "X" | "XI" | "XII" | null {
-  if (!val) return null;
-  const upper = val.toString().trim().toUpperCase();
-  if (upper === "X" || upper === "10" || upper === "KELAS 10" || upper === "KELAS X") return "X";
-  if (upper === "XI" || upper === "11" || upper === "KELAS 11" || upper === "KELAS XI") return "XI";
-  if (upper === "XII" || upper === "12" || upper === "KELAS 12" || upper === "KELAS XII") return "XII";
-  return null;
-}
-
-function normalizeGender(val?: string): "Laki-laki" | "Perempuan" | null {
-  if (!val) return null;
-  const s = val.toString().trim().toLowerCase();
-  if (s === "laki-laki" || s === "laki" || s === "l" || s === "pria" || s === "male") return "Laki-laki";
-  if (s === "perempuan" || s === "p" || s === "wanita" || s === "female") return "Perempuan";
-  return null;
 }
 
 const FIELD_NAMES_ID: Record<string, string> = {
@@ -101,68 +73,66 @@ export async function POST(req: Request) {
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
+      const rowIndex = typeof row.index === "number" ? row.index : i + 1;
       const errors: string[] = [];
       const fieldErrors: Record<string, string> = {};
 
       const cleanName = row.name?.toString().trim() || "";
-      let cleanNis = row.nis?.toString().trim().replace(/\.0+$/, "") || "";
-      let cleanNisn = row.nisn?.toString().trim().replace(/\.0+$/, "") || "";
-
-      // Auto-pad leading zero if stripped by Excel (NIS 9 digit, NISN 10 digit)
-      if (/^\d{1,9}$/.test(cleanNis) && cleanNis.length < 9) {
-        cleanNis = cleanNis.padStart(9, "0");
-      }
-      if (/^\d{1,10}$/.test(cleanNisn) && cleanNisn.length < 10) {
-        cleanNisn = cleanNisn.padStart(10, "0");
-      }
+      const cleanNis = cleanStudentIdentifier(row.nis);
+      const cleanNisn = cleanStudentIdentifier(row.nisn);
 
       const rawKelas = row.kelas?.toString().trim() || "";
-      const normalizedKelas = normalizeGrade(rawKelas);
+      const normalizedKelas = normalizeStudentGrade(rawKelas);
       const cleanJurusan = row.jurusan?.toString().trim().toUpperCase() || "";
       const cleanRombel = row.rombel?.toString().trim() || "";
       const rawKelamin = row.kelamin?.toString().trim() || "";
-      const normalizedKelamin = normalizeGender(rawKelamin);
+      const normalizedKelamin = normalizeStudentGender(rawKelamin);
       const cleanTempatLahir = row.tempatLahir?.toString().trim() || "";
       const cleanTanggalLahir = row.tanggalLahir?.toString().trim() || "";
 
-      // 1. Nama Lengkap
+      // 1. Nama Lengkap (required + strict capitalization)
       if (!cleanName) {
         errors.push("Nama siswa wajib diisi");
         fieldErrors.name = "Nama siswa wajib diisi";
+      } else if (!isValidStudentNameCapitalization(cleanName)) {
+        errors.push(
+          "Format kapitalisasi nama tidak valid: setiap kata harus diawali huruf kapital diikuti huruf kecil (contoh: Maulana Rizky)"
+        );
+        fieldErrors.name = "Kapitalisasi nama tidak valid";
       }
 
-      // 2. NIS (9 digit)
+      // 2. NIS (exact 9 digits)
       if (!cleanNis) {
         errors.push("NIS wajib diisi");
         fieldErrors.nis = "NIS wajib diisi";
-      } else if (!/^\d{9}$/.test(cleanNis)) {
-        errors.push("NIS harus tepat 9 digit angka");
-        fieldErrors.nis = "NIS harus 9 digit";
+      } else if (!NIS_EXACT_REGEX.test(cleanNis)) {
+        errors.push("NIS harus terdiri dari tepat 9 digit angka.");
+        fieldErrors.nis = "NIS harus tepat 9 digit";
       } else if (seenNisMap.has(cleanNis)) {
         const priorName = seenNisMap.get(cleanNis)!;
-        const studentLabel = cleanName || `Baris ${i + 1}`;
+        const studentLabel = cleanName || `Baris ${rowIndex}`;
         const msg = `Siswa: "${priorName}" dengan "${studentLabel}" memiliki nis yang sama! Akun "${studentLabel}" gagal diunggah.`;
         errors.push(msg);
         fieldErrors.nis = "NIS duplikat";
       } else {
-        seenNisMap.set(cleanNis, cleanName || `Baris ${i + 1}`);
+        seenNisMap.set(cleanNis, cleanName || `Baris ${rowIndex}`);
       }
 
-      // 3. NISN (10 digit)
+      // 3. NISN (exact 10 digits)
       if (!cleanNisn) {
         errors.push("NISN wajib diisi");
         fieldErrors.nisn = "NISN wajib diisi";
-      } else if (!/^\d{10}$/.test(cleanNisn)) {
-        errors.push("NISN harus tepat 10 digit angka");
-        fieldErrors.nisn = "NISN harus 10 digit";
+      } else if (!NISN_EXACT_REGEX.test(cleanNisn)) {
+        errors.push("NISN harus terdiri dari tepat 10 digit angka.");
+        fieldErrors.nisn = "NISN harus tepat 10 digit";
       } else if (seenNisnMap.has(cleanNisn)) {
         const priorName = seenNisnMap.get(cleanNisn)!;
-        const studentLabel = cleanName || `Baris ${i + 1}`;
+        const studentLabel = cleanName || `Baris ${rowIndex}`;
         const msg = `Siswa: "${priorName}" dengan "${studentLabel}" memiliki nisn yang sama! Akun "${studentLabel}" gagal diunggah.`;
         errors.push(msg);
         fieldErrors.nisn = "NISN duplikat";
       } else {
-        seenNisnMap.set(cleanNisn, cleanName || `Baris ${i + 1}`);
+        seenNisnMap.set(cleanNisn, cleanName || `Baris ${rowIndex}`);
       }
 
       // 4. Kelas (X, XI, XII)
@@ -216,7 +186,7 @@ export async function POST(req: Request) {
       }
 
       // 9. Tanggal Lahir (day-month-year)
-      const parsedDate = parseDMYDate(cleanTanggalLahir);
+      const parsedDate = parseDMYDateStrict(cleanTanggalLahir);
       if (!cleanTanggalLahir) {
         errors.push("Tanggal lahir wajib diisi");
         fieldErrors.tanggalLahir = "Tanggal lahir wajib diisi";
@@ -235,7 +205,7 @@ export async function POST(req: Request) {
       }
 
       validatedRows.push({
-        index: i + 1,
+        index: rowIndex,
         name: cleanName,
         nis: cleanNis,
         nisn: cleanNisn,
@@ -266,6 +236,10 @@ export async function POST(req: Request) {
           validCount,
           errorCount,
           rows: validatedRows,
+          validDepartments: allDepartments.map((d) => ({
+            code: d.code,
+            name: d.name,
+          })),
         },
       });
     }
@@ -273,6 +247,8 @@ export async function POST(req: Request) {
     // Commit mode: strictly forbid importing if any rows are invalid
     const invalidRows = validatedRows.filter((r) => !r.isValid);
     if (invalidRows.length > 0) {
+      const validCount = validatedRows.filter((r) => r.isValid).length;
+      const errorCount = invalidRows.length;
       const firstInvalid = invalidRows[0];
       const dupError = firstInvalid.errors.find((e) => e.startsWith("Siswa: "));
       if (dupError) {
@@ -280,6 +256,11 @@ export async function POST(req: Request) {
           {
             success: false,
             message: dupError,
+            data: {
+              rows: validatedRows,
+              validCount,
+              errorCount,
+            },
           },
           { status: 400 }
         );
@@ -292,6 +273,11 @@ export async function POST(req: Request) {
         {
           success: false,
           message: `Tidak dapat mengimpor data: Data "${studentName}" bagian "${fieldDisplay}" invalid! Masih terdapat ${invalidRows.length} data berstatus ERROR.`,
+          data: {
+            rows: validatedRows,
+            validCount,
+            errorCount,
+          },
         },
         { status: 400 }
       );

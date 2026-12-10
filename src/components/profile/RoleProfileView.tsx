@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getOptimizedAvatarUrl } from "@/lib/cloudinary-url";
 import {
   User as UserIcon,
   Mail,
@@ -448,16 +447,7 @@ export function RoleProfileView({ role }: { role?: Role }) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-blue-600 text-2xl font-extrabold text-white shadow-sm">
-              {user.photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={getOptimizedAvatarUrl(user.photoUrl, 128)}
-                  alt={user.name}
-                  className="size-full object-cover"
-                />
-              ) : (
-                initial
-              )}
+              {initial}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">

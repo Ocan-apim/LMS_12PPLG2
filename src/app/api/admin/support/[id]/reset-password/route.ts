@@ -59,9 +59,13 @@ export async function POST(req: NextRequest, context: RouteContext) {
       message: resetMessage,
     });
 
+    const now = new Date();
+    if (ticket.status !== "RESOLVED") {
+      ticket.completedAt = now;
+      ticket.resolvedAt = now;
+    }
     ticket.status = "RESOLVED";
-    ticket.resolvedAt = new Date();
-    ticket.lastMessageAt = new Date();
+    ticket.lastMessageAt = now;
     await ticket.save();
 
     // Notify user

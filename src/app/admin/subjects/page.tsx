@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   BookOpen,
   Plus,
@@ -10,6 +11,7 @@ import {
   X,
   AlertCircle,
   Layers,
+  Upload,
 } from "lucide-react";
 import { Button, Spinner, Badge } from "@/components/ui";
 
@@ -20,7 +22,7 @@ interface SubjectItem {
   category: "Umum" | "Kejuruan";
   grade: string;
   departmentId?: { _id: string; name: string; code: string };
-  teacherIds?: Array<{ _id: string; name: string; degree?: string }>;
+  teacherIds?: Array<{ _id: string; name: string; kodeGuru?: string; degree?: string }>;
   description?: string;
 }
 
@@ -33,6 +35,7 @@ interface DeptOption {
 interface TeacherOption {
   _id: string;
   name: string;
+  kodeGuru?: string;
   degree?: string;
 }
 
@@ -205,13 +208,22 @@ export default function AdminSubjectsPage() {
             Kelola mata pelajaran umum dan muatan kejuruan SMK beserta guru pengampu.
           </p>
         </div>
-        <Button
-          onClick={handleOpenCreate}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
-          leftIcon={<Plus className="size-4" />}
-        >
-          Tambah Mapel
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/admin/subjects/import"
+            className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-3.5 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
+          >
+            <Upload className="size-3.5" />
+            Impor Mapel Excel
+          </Link>
+          <Button
+            onClick={handleOpenCreate}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
+            leftIcon={<Plus className="size-4" />}
+          >
+            Tambah Mapel
+          </Button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -357,6 +369,7 @@ export default function AdminSubjectsPage() {
                             className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700"
                           >
                             {t.name}
+                            {t.kodeGuru ? ` (${t.kodeGuru})` : ""}
                           </span>
                         ))
                       ) : (

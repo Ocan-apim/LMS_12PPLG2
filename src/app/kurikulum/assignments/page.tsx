@@ -1,16 +1,5 @@
-import { Suspense } from "react";
-import { KurikulumTeacherAssignments } from "@/components/kurikulum/KurikulumTeacherAssignments";
+import { redirect } from "next/navigation";
 
 export default function KurikulumAssignmentsPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="py-12 text-center text-sm text-slate-400">
-          Memuat halaman penugasan mapel...
-        </div>
-      }
-    >
-      <KurikulumTeacherAssignments />
-    </Suspense>
-  );
+  redirect("/kurikulum");
 }

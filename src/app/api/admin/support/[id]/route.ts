@@ -74,6 +74,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
           createdAt: ticket.createdAt,
           updatedAt: ticket.updatedAt,
           resolvedAt: ticket.resolvedAt || null,
+          completedAt: ticket.completedAt || null,
           student: {
             id: u._id ? String(u._id) : null,
             name: u.name || "Pengguna",
@@ -133,10 +134,18 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       );
     }
 
+    const previousStatus = ticket.status;
     ticket.status = status;
     if (status === "RESOLVED") {
-      ticket.resolvedAt = new Date();
+      if (previousStatus !== "RESOLVED") {
+        const now = new Date();
+        ticket.completedAt = now;
+        ticket.resolvedAt = now;
+      } else if (!ticket.resolvedAt && ticket.completedAt) {
+        ticket.resolvedAt = ticket.completedAt;
+      }
     } else {
+      ticket.completedAt = undefined;
       ticket.resolvedAt = undefined;
     }
     await ticket.save();
@@ -149,6 +158,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
           id: String(ticket._id),
           status: ticket.status,
           resolvedAt: ticket.resolvedAt || null,
+          completedAt: ticket.completedAt || null,
           updatedAt: ticket.updatedAt,
         },
       },

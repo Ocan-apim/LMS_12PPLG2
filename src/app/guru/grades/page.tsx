@@ -15,6 +15,7 @@ import {
   Star,
 } from "lucide-react";
 import { Spinner } from "@/components/ui";
+import { GuruGenerateNilaiSection } from "@/components/grades/GuruGenerateNilaiSection";
 
 interface TeacherClassOption {
   _id: string;
@@ -509,6 +510,9 @@ function PenilaianContent() {
           </div>
         </div>
       </div>
+
+      {/* Generate Nilai Akhir Section */}
+      <GuruGenerateNilaiSection />
 
       {/* Card 2: Recent Submissions Table matching Figma Page 4 Left */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">

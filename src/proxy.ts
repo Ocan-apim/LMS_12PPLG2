@@ -16,6 +16,7 @@ function isPublicPath(pathname: string) {
     pathname.startsWith("/forgot-password/") ||
     pathname.startsWith("/api/auth/login") ||
     pathname.startsWith("/api/auth/forgot-password") ||
+    pathname === "/api/cron/support-cleanup" ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon")
   );
@@ -125,12 +126,10 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Transferred/removed responsibilities: Admin cannot access Tahun Ajaran or Nilai Mapel
+  // Transferred/removed responsibilities: Admin cannot access Nilai Mapel
   if (
     session.role === "admin" &&
-    (pathname === "/admin/academic-years" ||
-      pathname.startsWith("/admin/academic-years/") ||
-      pathname === "/admin/grades/subjects" ||
+    (pathname === "/admin/grades/subjects" ||
       pathname.startsWith("/admin/grades/subjects/") ||
       pathname === "/admin/nilai-mapel" ||
       pathname.startsWith("/admin/nilai-mapel/"))
@@ -138,11 +137,15 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/admin", request.url));
   }
 
-  // Kurikulum cannot enter classroom-inspection pages; focus on academic management & teacher activity history
+  // Kurikulum cannot enter classroom-inspection pages or transferred Tahun Ajaran / Penugasan Mapel pages
   if (
     session.role === "kurikulum" &&
     (pathname === "/kurikulum/classes" ||
-      pathname.startsWith("/kurikulum/classes/"))
+      pathname.startsWith("/kurikulum/classes/") ||
+      pathname === "/kurikulum/academic-years" ||
+      pathname.startsWith("/kurikulum/academic-years/") ||
+      pathname === "/kurikulum/assignments" ||
+      pathname.startsWith("/kurikulum/assignments/"))
   ) {
     return NextResponse.redirect(new URL("/kurikulum", request.url));
   }

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+﻿/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
@@ -15,7 +15,7 @@ import {
 } from "@/lib/teacher-subject-assignments";
 
 export async function GET(req: Request) {
-  const { error } = await requireRole("kurikulum");
+  const { error } = await requireRole("admin");
   if (error) return error;
 
   try {
@@ -32,6 +32,7 @@ export async function GET(req: Request) {
     if (search) {
       teacherQuery.$or = [
         { name: { $regex: search, $options: "i" } },
+        { kodeGuru: { $regex: search, $options: "i" } },
         { nip: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
         { loginUsername: { $regex: search, $options: "i" } },
@@ -179,6 +180,7 @@ export async function GET(req: Request) {
       return {
         _id: String(t._id),
         name: t.name,
+        kodeGuru: t.kodeGuru || null,
         email: t.email,
         nip: t.nip || null,
         degree: t.degree || null,

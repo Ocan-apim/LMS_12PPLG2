@@ -13,7 +13,7 @@ type RouteContext = {
 };
 
 export async function GET(_req: Request, context: RouteContext) {
-  const { error } = await requireRole("kurikulum");
+  const { error } = await requireRole("admin");
   if (error) return error;
 
   try {
@@ -60,7 +60,7 @@ export async function GET(_req: Request, context: RouteContext) {
 }
 
 export async function PUT(req: Request, context: RouteContext) {
-  const { error } = await requireRole("kurikulum");
+  const { error } = await requireRole("admin");
   if (error) return error;
 
   try {

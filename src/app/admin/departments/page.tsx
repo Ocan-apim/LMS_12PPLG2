@@ -29,6 +29,7 @@ interface DepartmentItem {
 interface TeacherOption {
   _id: string;
   name: string;
+  kodeGuru?: string;
   degree?: string;
 }
 
@@ -422,7 +423,7 @@ export default function AdminDepartmentsPage() {
                         value={t._id}
                         disabled={Boolean(alreadyKajurDept)}
                       >
-                        {t.name} {t.degree ? `, ${t.degree}` : ""}
+                        {t.name}{t.degree ? `, ${t.degree}` : ""}{t.kodeGuru ? ` (${t.kodeGuru})` : ""}
                         {alreadyKajurDept ? ` (Sudah Kajur ${alreadyKajurDept.name})` : ""}
                       </option>
                     );

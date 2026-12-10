@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { validateKodeGuru } from "@/lib/kode-guru";
 
 export const ADMIN_STUDENT_EXPORT_HEADERS = [
   "Nama Lengkap",
@@ -16,6 +17,7 @@ export const ADMIN_STUDENT_EXPORT_HEADERS = [
 
 export const ADMIN_TEACHER_EXPORT_HEADERS = [
   "Nama Lengkap",
+  "Kode Guru",
   "Gelar",
   "NIP",
   "Email",
@@ -30,6 +32,7 @@ export const ADMIN_TEACHER_EXPORT_HEADERS = [
 
 export const TEACHER_IMPORT_HEADERS = [
   "Nama Guru",
+  "Kode Guru",
   "NIP",
   "Mata Pelajaran",
   "Wali Kelas (Opsional)",
@@ -131,6 +134,7 @@ export function buildAdminStudentsExportWorkbook(
 export function buildAdminTeachersExportWorkbook(
   teachers: Array<{
     name?: string | null;
+    kodeGuru?: string | null;
     degree?: string | null;
     nip?: string | null;
     email?: string | null;
@@ -146,6 +150,7 @@ export function buildAdminTeachersExportWorkbook(
   const headers = [...ADMIN_TEACHER_EXPORT_HEADERS];
   const rows: string[][] = teachers.map((t) => [
     t.name?.trim() || "-",
+    t.kodeGuru?.trim() || "-",
     t.degree?.trim() || "-",
     t.nip?.trim() || "-",
     t.email?.trim() || "-",
@@ -159,12 +164,12 @@ export function buildAdminTeachersExportWorkbook(
   ]);
 
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  // NIP (2), No. Telepon (8)
-  setTextColumns(ws, rows.length, [2, 8]);
+  // Kode Guru (1), NIP (3), No. Telepon (9)
+  setTextColumns(ws, rows.length, [1, 3, 9]);
   ws["!cols"] = computeColWidths(
     headers,
     rows,
-    [26, 12, 22, 28, 18, 30, 34, 16, 16, 16, 18],
+    [26, 12, 12, 22, 28, 18, 30, 34, 16, 16, 16, 18],
     54
   );
 
@@ -201,17 +206,17 @@ export function buildTeacherImportTemplateWorkbook(params: {
 
   const templateData = [
     [...TEACHER_IMPORT_HEADERS],
-    ["Budi Santoso", "1987654321", exampleSub1, exampleRombel],
-    ["Budi Santoso", "1987654321", exampleSub2, exampleRombel],
-    ["Siti Rahma", "1987654322", exampleSub3, ""],
+    ["Budi Santoso", "04", "1987654321", exampleSub1, exampleRombel],
+    ["Budi Santoso", "04", "1987654321", exampleSub2, exampleRombel],
+    ["Siti Rahma", "88", "1987654322", exampleSub3, ""],
   ];
 
   const wsTemplate = XLSX.utils.aoa_to_sheet(templateData);
-  setTextColumns(wsTemplate, templateData.length - 1, [1]);
+  setTextColumns(wsTemplate, templateData.length - 1, [1, 2]);
   wsTemplate["!cols"] = computeColWidths(
     TEACHER_IMPORT_HEADERS,
     templateData.slice(1),
-    [26, 22, 28, 24]
+    [26, 14, 22, 28, 24]
   );
 
   const instructionRows = [
@@ -221,7 +226,12 @@ export function buildTeacherImportTemplateWorkbook(params: {
     [
       "Nama Guru",
       "Wajib",
-      "Nama lengkap guru sesuai SK/identitas resmi. Jika satu guru mengajar beberapa mata pelajaran, gunakan Nama Guru dan NIP yang persis sama pada setiap baris.",
+      "Nama lengkap guru sesuai SK/identitas resmi. Jika satu guru mengajar beberapa mata pelajaran, gunakan Nama Guru, Kode Guru, dan NIP yang persis sama pada setiap baris.",
+    ],
+    [
+      "Kode Guru",
+      "Wajib",
+      "Tepat 2 digit angka unik (contoh: 04, 22, 88). Format kolom sebagai Teks agar angka 0 di depan tidak hilang. Tidak boleh sama dengan guru lain.",
     ],
     [
       "NIP",
@@ -301,6 +311,7 @@ export function normalizeTextKey(raw: unknown): string {
 export type TeacherImportRawRow = {
   rowNumber?: number;
   namaGuru?: string;
+  kodeGuru?: string;
   nip?: string;
   mataPelajaran?: string;
   waliKelas?: string;
@@ -309,6 +320,7 @@ export type TeacherImportRawRow = {
 export type ExistingTeacherContext = {
   id: string;
   name: string;
+  kodeGuru?: string | null;
   nip: string;
   role: string;
   subjectIds: string[];
@@ -332,6 +344,7 @@ export type ExistingRombelContext = {
 export type ValidatedTeacherImportRow = {
   rowNumber: number;
   namaGuru: string;
+  kodeGuru: string;
   nip: string;
   mataPelajaran: string;
   waliKelas: string;
@@ -344,12 +357,16 @@ export type ValidatedTeacherImportRow = {
   isValid: boolean;
   errors: string[];
   fieldErrors: Partial<
-    Record<"namaGuru" | "nip" | "mataPelajaran" | "waliKelas", string>
+    Record<
+      "namaGuru" | "kodeGuru" | "nip" | "mataPelajaran" | "waliKelas",
+      string
+    >
   >;
 };
 
 export type TeacherImportGroupSummary = {
   nip: string;
+  kodeGuru: string;
   namaGuru: string;
   action: "create" | "update" | "error";
   existingTeacherId: string | null;
@@ -391,6 +408,7 @@ export function validateTeacherImportRows(
   rawRows: TeacherImportRawRow[],
   context: {
     existingUsersByNip: Map<string, ExistingTeacherContext>;
+    existingUsersByKodeGuru?: Map<string, ExistingTeacherContext>;
     subjects: ExistingSubjectContext[];
     rombels: ExistingRombelContext[];
   }
@@ -413,6 +431,8 @@ export function validateTeacherImportRows(
   const rowResults: ValidatedTeacherImportRow[] = rawRows.map((raw, idx) => {
     const rowNumber = raw.rowNumber ?? idx + 1;
     const namaGuru = String(raw.namaGuru || "").trim().replace(/\s+/g, " ");
+    const kodeCheck = validateKodeGuru(raw.kodeGuru);
+    const kodeGuru = kodeCheck.value;
     const nip = normalizeNip(raw.nip);
     const mataPelajaran = String(raw.mataPelajaran || "").trim().replace(/\s+/g, " ");
     const waliKelas = String(raw.waliKelas || "").trim().replace(/\s+/g, " ");
@@ -423,6 +443,11 @@ export function validateTeacherImportRows(
     if (!namaGuru) {
       errors.push("Nama Guru wajib diisi.");
       fieldErrors.namaGuru = "Wajib diisi";
+    }
+
+    if (!kodeCheck.valid) {
+      errors.push(kodeCheck.error || "Kode Guru tidak valid.");
+      fieldErrors.kodeGuru = kodeGuru ? "Harus 2 digit angka" : "Wajib diisi";
     }
 
     if (!nip) {
@@ -478,6 +503,7 @@ export function validateTeacherImportRows(
     return {
       rowNumber,
       namaGuru,
+      kodeGuru,
       nip,
       mataPelajaran,
       waliKelas,
@@ -495,12 +521,20 @@ export function validateTeacherImportRows(
 
   // Track which rombels are claimed by which NIP across the file
   const rombelClaims = new Map<string, Set<string>>();
+  // Track which Kode Guru values are claimed by which NIP across the file
+  const kodeGuruClaims = new Map<string, Set<string>>();
   for (const r of rowResults) {
     if (r.nip && r.matchedRombelId) {
       const nipKey = normalizeTextKey(r.nip);
       const set = rombelClaims.get(r.matchedRombelId) || new Set<string>();
       set.add(nipKey);
       rombelClaims.set(r.matchedRombelId, set);
+    }
+    if (r.kodeGuru && /^\d{2}$/.test(r.kodeGuru)) {
+      const claimId = r.nip ? normalizeTextKey(r.nip) : `__row_${r.rowNumber}`;
+      const set = kodeGuruClaims.get(r.kodeGuru) || new Set<string>();
+      set.add(claimId);
+      kodeGuruClaims.set(r.kodeGuru, set);
     }
   }
 
@@ -556,6 +590,63 @@ export function validateTeacherImportRows(
         for (const i of indices) {
           rowResults[i].errors.push(msg);
           rowResults[i].fieldErrors.namaGuru = "Nama tidak konsisten";
+        }
+      }
+    }
+
+    // 1b. Check Kode Guru consistency within NIP group, file-level uniqueness, and DB uniqueness
+    const distinctKodes = new Set(
+      indices.map((i) => rowResults[i].kodeGuru).filter(Boolean)
+    );
+    let canonicalKodeGuru = "";
+    if (distinctKodes.size > 1) {
+      const msg = `Baris dengan NIP ${canonicalNip} memiliki Kode Guru yang berbeda-beda (${Array.from(distinctKodes).join(", ")}).`;
+      groupErrors.push(msg);
+      resolvedAction = "error";
+      for (const i of indices) {
+        rowResults[i].errors.push(msg);
+        rowResults[i].fieldErrors.kodeGuru = "Kode tidak konsisten";
+      }
+    } else if (distinctKodes.size === 1) {
+      canonicalKodeGuru = Array.from(distinctKodes)[0];
+      if (/^\d{2}$/.test(canonicalKodeGuru)) {
+        const claimants = kodeGuruClaims.get(canonicalKodeGuru);
+        if (claimants && claimants.size > 1) {
+          const msg = `Konflik dalam file: Kode Guru "${canonicalKodeGuru}" digunakan oleh lebih dari satu guru.`;
+          groupErrors.push(msg);
+          resolvedAction = "error";
+          for (const i of indices) {
+            rowResults[i].errors.push(msg);
+            rowResults[i].fieldErrors.kodeGuru = "Kode Guru duplikat";
+          }
+        }
+
+        const existingKodeOwner =
+          context.existingUsersByKodeGuru?.get(canonicalKodeGuru) || null;
+        if (
+          existingKodeOwner &&
+          (!existingAccount || existingKodeOwner.id !== existingAccount.id)
+        ) {
+          const msg = `Kode Guru "${canonicalKodeGuru}" sudah digunakan oleh guru lain (${existingKodeOwner.name}).`;
+          groupErrors.push(msg);
+          resolvedAction = "error";
+          for (const i of indices) {
+            rowResults[i].errors.push(msg);
+            rowResults[i].fieldErrors.kodeGuru = "Sudah digunakan";
+          }
+        }
+
+        if (
+          existingAccount?.kodeGuru &&
+          existingAccount.kodeGuru !== canonicalKodeGuru
+        ) {
+          const msg = `NIP ${canonicalNip} sudah memiliki Kode Guru "${existingAccount.kodeGuru}", berbeda dengan "${canonicalKodeGuru}".`;
+          groupErrors.push(msg);
+          resolvedAction = "error";
+          for (const i of indices) {
+            rowResults[i].errors.push(msg);
+            rowResults[i].fieldErrors.kodeGuru = "Tidak cocok dengan akun";
+          }
         }
       }
     }
@@ -682,6 +773,7 @@ export function validateTeacherImportRows(
     const groupValid = allRowsValid && groupErrors.length === 0;
     groups.push({
       nip: canonicalNip,
+      kodeGuru: canonicalKodeGuru,
       namaGuru: existingAccount ? existingAccount.name : firstRow.namaGuru,
       action: groupValid ? resolvedAction : "error",
       existingTeacherId: existingAccount?.id || null,
@@ -702,9 +794,26 @@ export function validateTeacherImportRows(
     });
   }
 
-  // Rows missing NIP still need status updated cleanly
+  // Rows missing NIP still need status updated cleanly (and check duplicate/DB Kode Guru)
   for (const r of rowResults) {
     if (!r.nip) {
+      if (r.kodeGuru && /^\d{2}$/.test(r.kodeGuru)) {
+        const claimants = kodeGuruClaims.get(r.kodeGuru);
+        if (claimants && claimants.size > 1) {
+          r.errors.push(
+            `Konflik dalam file: Kode Guru "${r.kodeGuru}" digunakan oleh lebih dari satu guru.`
+          );
+          r.fieldErrors.kodeGuru = "Kode Guru duplikat";
+        }
+        const existingKodeOwner =
+          context.existingUsersByKodeGuru?.get(r.kodeGuru) || null;
+        if (existingKodeOwner) {
+          r.errors.push(
+            `Kode Guru "${r.kodeGuru}" sudah digunakan oleh guru lain (${existingKodeOwner.name}).`
+          );
+          r.fieldErrors.kodeGuru = "Sudah digunakan";
+        }
+      }
       r.isValid = false;
       r.status = "ERROR";
       r.action = "error";

@@ -352,12 +352,6 @@ export function AdminSupportDetail() {
             </div>
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between items-center">
-                <span className="text-slate-400">Kategori:</span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
-                  {ticket.category}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
                 <span className="text-slate-400">Status:</span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${

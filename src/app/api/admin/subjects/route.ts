@@ -35,7 +35,7 @@ export async function GET(req: Request) {
 
     const subjects = await Subject.find(query)
       .populate("departmentId", "name code")
-      .populate("teacherIds", "name email nip degree")
+      .populate("teacherIds", "name email nip kodeGuru degree")
       .sort({ category: 1, name: 1 })
       .lean();
 
@@ -84,7 +84,7 @@ export async function POST(req: Request) {
 
     const populated = await Subject.findById(subject._id)
       .populate("departmentId", "name code")
-      .populate("teacherIds", "name email nip degree");
+      .populate("teacherIds", "name email nip kodeGuru degree");
 
     return NextResponse.json({ success: true, data: populated }, { status: 201 });
   } catch (err: unknown) {

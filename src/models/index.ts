@@ -1,4 +1,4 @@
-export { User } from "./User";
+export { User, ensureUserKodeGuruIndex } from "./User";
 export { ClassModel } from "./Class";
 export { Subject } from "./Subject";
 export { Material } from "./Material";
@@ -17,3 +17,4 @@ export { SupportMessage } from "./SupportMessage";
 export { StudentEvent } from "./StudentEvent";
 export { TeacherActivityLog } from "./TeacherActivityLog";
 export { MediaAsset } from "./MediaAsset";
+export { FinalGrade } from "./FinalGrade";

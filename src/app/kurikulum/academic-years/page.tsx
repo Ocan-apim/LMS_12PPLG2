@@ -1,5 +1,5 @@
-import { KurikulumAcademicYears } from "@/components/kurikulum/KurikulumAcademicYears";
+import { redirect } from "next/navigation";
 
 export default function KurikulumAcademicYearsPage() {
-  return <KurikulumAcademicYears />;
+  redirect("/kurikulum");
 }
