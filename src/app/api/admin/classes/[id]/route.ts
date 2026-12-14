@@ -18,6 +18,11 @@ import {
   calculateCourseEnrollmentCompleteness,
 } from "@/lib/rombel-enrollment";
 import { inspectAndCleanOrphanedClasses } from "@/lib/teacher-class-cleanup";
+import {
+  ensureHomeroomIndexOrErrorResponse,
+  isHomeroomUniqueIndexError,
+  isMongoDuplicateKeyError,
+} from "@/lib/homeroom-index";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -232,13 +237,43 @@ export async function PUT(req: Request, context: RouteContext) {
       }
     }
 
-    // Check if new homeroomTeacherId is already assigned to another class
+    // Check if new homeroomTeacherId is valid and not already assigned to another active class
+    const cleanHomeroomTeacherId =
+      typeof homeroomTeacherId === "string" && homeroomTeacherId.trim().length > 0
+        ? homeroomTeacherId.trim()
+        : undefined;
+
     if (
-      homeroomTeacherId &&
-      String(homeroomTeacherId) !== String(existingClass.homeroomTeacherId || "")
+      homeroomTeacherId !== undefined &&
+      String(cleanHomeroomTeacherId || "") !== String(existingClass.homeroomTeacherId || "")
     ) {
+      const indexErrorResponse = await ensureHomeroomIndexOrErrorResponse();
+      if (indexErrorResponse) return indexErrorResponse;
+    }
+
+    if (
+      cleanHomeroomTeacherId &&
+      cleanHomeroomTeacherId !== String(existingClass.homeroomTeacherId || "")
+    ) {
+      if (!mongoose.Types.ObjectId.isValid(cleanHomeroomTeacherId)) {
+        return NextResponse.json(
+          { success: false, message: "ID Wali Kelas tidak valid" },
+          { status: 400 }
+        );
+      }
+
+      const teacherDoc = await User.findById(cleanHomeroomTeacherId)
+        .select("name role isActive")
+        .lean();
+      if (!teacherDoc || (teacherDoc as any).role !== "guru" || (teacherDoc as any).isActive === false) {
+        return NextResponse.json(
+          { success: false, message: "Akun guru yang dipilih tidak valid atau tidak aktif" },
+          { status: 400 }
+        );
+      }
+
       const conflictClass = await ClassModel.findOne({
-        homeroomTeacherId,
+        homeroomTeacherId: cleanHomeroomTeacherId,
         _id: { $ne: id },
         isActive: true,
       });
@@ -248,7 +283,7 @@ export async function PUT(req: Request, context: RouteContext) {
             success: false,
             message: `Guru tersebut sudah menjadi Wali Kelas di ${conflictClass.name}`,
           },
-          { status: 400 }
+          { status: 409 }
         );
       }
     }
@@ -256,7 +291,7 @@ export async function PUT(req: Request, context: RouteContext) {
     // Unset previous homeroom teacher if changed
     if (
       existingClass.homeroomTeacherId &&
-      String(existingClass.homeroomTeacherId) !== String(homeroomTeacherId || "")
+      String(existingClass.homeroomTeacherId) !== String(cleanHomeroomTeacherId || "")
     ) {
       await User.findByIdAndUpdate(existingClass.homeroomTeacherId, {
         isHomeroomTeacher: false,
@@ -271,12 +306,14 @@ export async function PUT(req: Request, context: RouteContext) {
     existingClass.parallelNumber = parsedParallel;
     if (maxCapacity !== undefined) existingClass.maxCapacity = Number(maxCapacity);
     if (academicYear) existingClass.academicYear = academicYear;
-    existingClass.homeroomTeacherId = homeroomTeacherId || undefined;
+    existingClass.homeroomTeacherId = cleanHomeroomTeacherId
+      ? new mongoose.Types.ObjectId(cleanHomeroomTeacherId)
+      : undefined;
 
     await existingClass.save();
 
-    if (homeroomTeacherId) {
-      await User.findByIdAndUpdate(homeroomTeacherId, {
+    if (cleanHomeroomTeacherId) {
+      await User.findByIdAndUpdate(cleanHomeroomTeacherId, {
         isHomeroomTeacher: true,
         homeroomClassId: existingClass._id,
       });
@@ -293,6 +330,24 @@ export async function PUT(req: Request, context: RouteContext) {
       data: updated,
     });
   } catch (err: unknown) {
+    if (isHomeroomUniqueIndexError(err)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Guru tersebut sudah menjadi Wali Kelas di rombel aktif lain.",
+        },
+        { status: 409 }
+      );
+    }
+    if (isMongoDuplicateKeyError(err)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Nama rombel tersebut sudah terdaftar di sistem.",
+        },
+        { status: 409 }
+      );
+    }
     const message = err instanceof Error ? err.message : "Gagal memperbarui kelas";
     return NextResponse.json({ success: false, message }, { status: 500 });
   }

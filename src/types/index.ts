@@ -106,8 +106,9 @@ export interface ISubjectData {
   _id: string;
   name: string;
   code: string;
-  category: "Umum" | "Kejuruan";
+  category: "Umum" | "Khusus Jurusan" | "Kejuruan";
   departmentId?: { _id: string; name: string; code: string };
+  applicableGrades?: number[];
   grade?: string;
   teacherIds?: { _id: string; name: string }[];
   description?: string;

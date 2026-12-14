@@ -177,7 +177,7 @@ export function StudentGrades() {
                 <div className="mt-6 h-32">
                   <svg viewBox="0 0 680 140" className="h-full w-full">
                     {[20, 50, 80, 110].map((y) => (
-                      <line key={y} x1="0" x2="680" y1={y} y2={y} stroke="#edf0f6" strokeDasharray="3 3" />
+                      <line key={y} x1="0" x2="680" y1={y} y2={y} style={{ stroke: "var(--chart-grid-student)" }} strokeDasharray="3 3" />
                     ))}
                     {/* Visual Polyline */}
                     <polyline
@@ -199,8 +199,8 @@ export function StudentGrades() {
                       const y = 120 - (t.average / 100) * 90;
                       return (
                         <g key={idx}>
-                          <circle cx={x} cy={y} r="5" fill="#674ce7" stroke="#ffffff" strokeWidth="2" />
-                          <text x={x} y="136" fontSize="11" fill="#64748b" textAnchor="middle" fontWeight="bold">
+                          <circle cx={x} cy={y} r="5" fill="#674ce7" style={{ stroke: "var(--chart-dot-ring)" }} strokeWidth="2" />
+                          <text x={x} y="136" fontSize="11" style={{ fill: "var(--chart-label)" }} textAnchor="middle" fontWeight="bold">
                             {t.month} ({t.average})
                           </text>
                         </g>

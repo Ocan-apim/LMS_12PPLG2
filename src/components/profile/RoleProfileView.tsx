@@ -413,10 +413,7 @@ export function RoleProfileView({ role }: { role?: Role }) {
 
   const { user, permissions } = data;
   const userRole = user.role;
-  const isReadOnlyRole =
-    permissions.isReadOnly ||
-    userRole === "kurikulum" ||
-    userRole === "kepsek";
+  const isReadOnlyRole = Boolean(permissions.isReadOnly);
 
   const displayName =
     userRole === "guru" && user.degree

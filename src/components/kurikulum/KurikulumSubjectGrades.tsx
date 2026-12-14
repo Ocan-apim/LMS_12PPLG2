@@ -397,7 +397,7 @@ export function KurikulumSubjectGrades() {
             <div className="h-40 w-full">
               <svg viewBox="0 0 680 140" className="h-full w-full">
                 {[20, 50, 80, 110].map((y) => (
-                  <line key={y} x1="0" x2="680" y1={y} y2={y} stroke="#f1f5f9" strokeDasharray="3 3" />
+                  <line key={y} x1="0" x2="680" y1={y} y2={y} style={{ stroke: "var(--chart-grid)" }} strokeDasharray="3 3" />
                 ))}
                 {/* SVG Polyline */}
                 <polyline
@@ -419,8 +419,8 @@ export function KurikulumSubjectGrades() {
                   const y = 120 - (t.average / 100) * 90;
                   return (
                     <g key={idx}>
-                      <circle cx={x} cy={y} r="5" fill="#2563eb" stroke="#ffffff" strokeWidth="2" />
-                      <text x={x} y="136" fontSize="10" fill="#64748b" textAnchor="middle" fontWeight="bold">
+                      <circle cx={x} cy={y} r="5" fill="#2563eb" style={{ stroke: "var(--chart-dot-ring)" }} strokeWidth="2" />
+                      <text x={x} y="136" fontSize="10" style={{ fill: "var(--chart-label)" }} textAnchor="middle" fontWeight="bold">
                         {formatPeriodLabel(t.period)} ({t.average})
                       </text>
                     </g>

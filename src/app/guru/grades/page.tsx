@@ -196,6 +196,12 @@ function PenilaianContent() {
     window.open(`/api/guru/grades/export?courseClassId=${targetId}`, "_blank");
   }
 
+  function handleExportRaporExcel() {
+    const targetId = selectedClassId || classes[0]?._id;
+    if (!targetId) return;
+    window.open(`/api/guru/rapor/export?courseClassId=${targetId}`, "_blank");
+  }
+
   function openGradingModal(row: RecentSubmissionItem) {
     setGradingModalItem(row);
     setModalScore(typeof row.score === "number" ? String(row.score) : "");
@@ -506,6 +512,16 @@ function PenilaianContent() {
             >
               <FileSpreadsheet className="size-4" />
               <span>Download Excel (.xlsx)</span>
+            </button>
+
+            {/* Export Nilai Rapor (.xlsx) Button */}
+            <button
+              type="button"
+              onClick={handleExportRaporExcel}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition"
+            >
+              <FileSpreadsheet className="size-4" />
+              <span>Export Nilai Rapor (.xlsx)</span>
             </button>
           </div>
         </div>

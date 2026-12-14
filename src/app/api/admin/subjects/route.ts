@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
+import {
+  isSpecialSubjectCategory,
+  normalizeSubjectCategory,
+  parseApplicableGrades,
+} from "@/lib/subject-classification";
 import { Subject } from "@/models";
 
 export async function GET(req: Request) {
@@ -16,21 +21,51 @@ export async function GET(req: Request) {
     const search = searchParams.get("search");
 
     const query: Record<string, unknown> = { isActive: true };
+    const andConditions: Record<string, unknown>[] = [];
 
     if (category && category !== "all") {
-      query.category = category;
+      if (category === "Khusus Jurusan" || category === "Kejuruan") {
+        query.category = { $in: ["Khusus Jurusan", "Kejuruan"] };
+      } else {
+        query.category = category;
+      }
     }
     if (departmentId && departmentId !== "all") {
       query.departmentId = departmentId;
     }
     if (grade && grade !== "all") {
-      query.grade = grade;
+      const numericGrade = Number(grade);
+      if (numericGrade === 10 || numericGrade === 11 || numericGrade === 12) {
+        andConditions.push({
+          $or: [
+            { applicableGrades: numericGrade },
+            {
+              $and: [
+                {
+                  $or: [
+                    { applicableGrades: { $exists: false } },
+                    { applicableGrades: { $size: 0 } },
+                  ],
+                },
+                { grade: { $in: [String(numericGrade), "Semua"] } },
+              ],
+            },
+          ],
+        });
+      } else {
+        query.grade = grade;
+      }
     }
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { code: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { name: { $regex: search, $options: "i" } },
+          { code: { $regex: search, $options: "i" } },
+        ],
+      });
+    }
+    if (andConditions.length > 0) {
+      query.$and = andConditions;
     }
 
     const subjects = await Subject.find(query)
@@ -54,7 +89,15 @@ export async function POST(req: Request) {
     await connectDB();
     const body = await req.json();
 
-    const { name, code, category, departmentId, grade, description } = body;
+    const {
+      name,
+      code,
+      category,
+      departmentId,
+      applicableGrades,
+      grade,
+      description,
+    } = body;
 
     if (!name || !code) {
       return NextResponse.json(
@@ -71,12 +114,42 @@ export async function POST(req: Request) {
       );
     }
 
+    const normalizedCategory = normalizeSubjectCategory(category);
+    if (isSpecialSubjectCategory(normalizedCategory) && !departmentId) {
+      return NextResponse.json(
+        { success: false, message: "Jurusan wajib dipilih untuk mata pelajaran Khusus Jurusan" },
+        { status: 400 }
+      );
+    }
+
+    let resolvedGrades = [10, 11, 12];
+    if (applicableGrades !== undefined) {
+      const parsed = parseApplicableGrades(applicableGrades);
+      if (parsed.error) {
+        return NextResponse.json(
+          { success: false, message: parsed.error },
+          { status: 400 }
+        );
+      }
+      resolvedGrades = parsed.grades;
+    } else if (grade && grade !== "Semua") {
+      const parsed = parseApplicableGrades(grade);
+      if (parsed.grades.length > 0) {
+        resolvedGrades = parsed.grades;
+      }
+    }
+
     const subject = await Subject.create({
       name: name.trim(),
       code: code.toUpperCase().trim(),
-      category: category || "Umum",
-      departmentId: category === "Kejuruan" && departmentId ? departmentId : undefined,
-      grade: grade || "Semua",
+      category: normalizedCategory,
+      departmentId:
+        isSpecialSubjectCategory(normalizedCategory) && departmentId
+          ? departmentId
+          : undefined,
+      applicableGrades: resolvedGrades,
+      grade:
+        resolvedGrades.length === 3 ? "Semua" : resolvedGrades.join(","),
       teacherIds: [],
       description,
       isActive: true,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
+import { isSpecialSubjectCategory } from "@/lib/subject-classification";
 import {
   BookOpen,
   Users,
@@ -28,7 +29,7 @@ interface SubjectOption {
   _id: string;
   name: string;
   code: string;
-  category?: "Umum" | "Kejuruan";
+  category?: "Umum" | "Khusus Jurusan" | "Kejuruan";
   departmentId?: DeptRef | null;
 }
 
@@ -180,7 +181,7 @@ export function AdminTeacherAssignments() {
 
   function getEligibleRombelsForSubject(sub?: SubjectOption): RombelOption[] {
     if (!sub) return [];
-    if (sub.category !== "Kejuruan") return rombels;
+    if (!isSpecialSubjectCategory(sub.category)) return rombels;
     const subDeptId = sub.departmentId?._id ? String(sub.departmentId._id) : "";
     if (!subDeptId) return [];
     return rombels.filter(
@@ -765,8 +766,8 @@ export function AdminTeacherAssignments() {
                             </div>
                             <div className="text-[10px] text-slate-400 font-mono">
                               {sub.code} &bull;{" "}
-                              {sub.category === "Kejuruan"
-                                ? `Kejuruan (${sub.departmentId?.code || "-"})`
+                              {isSpecialSubjectCategory(sub.category)
+                                ? `Khusus Jurusan (${sub.departmentId?.code || "-"})`
                                 : "Umum (lintas jurusan)"}
                             </div>
                           </div>
@@ -806,9 +807,9 @@ export function AdminTeacherAssignments() {
                               </span>
                             </p>
                             <p className="text-[10px] text-slate-500">
-                              {sub?.category === "Kejuruan"
-                                ? `Mapel Kejuruan — Hanya rombel jurusan ${
-                                    sub.departmentId?.code || "terkait"
+                              {isSpecialSubjectCategory(sub?.category)
+                                ? `Mapel Khusus Jurusan — Hanya rombel jurusan ${
+                                    sub?.departmentId?.code || "terkait"
                                   }`
                                 : "Mapel Umum — Dapat ditugaskan ke rombel seluruh jurusan"}
                             </p>

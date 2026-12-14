@@ -207,10 +207,14 @@ export async function POST(req: Request) {
           code: row.kode,
           category: row.category || "Umum",
           departmentId:
-            row.category === "Kejuruan" && row.departmentId
+            row.category === "Khusus Jurusan" && row.departmentId
               ? new mongoose.Types.ObjectId(row.departmentId)
               : undefined,
-          grade: "Semua",
+          applicableGrades: row.applicableGrades,
+          grade:
+            row.applicableGrades.length === 3
+              ? "Semua"
+              : row.applicableGrades.join(","),
           teacherIds: teacherObjIds,
           isActive: true,
         });

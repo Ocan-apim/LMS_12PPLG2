@@ -494,16 +494,16 @@ export default function GuruClassesPage() {
                   {/* Bottom row: Avatar stack on left, "Lihat Daftar Siswa ->" on right */}
                   <div className="flex items-center justify-between pt-2">
                     <div className="flex items-center -space-x-2">
-                      <div className="size-7 rounded-full border-2 border-white bg-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-900">
+                      <div className="size-7 rounded-full border-2 border-[var(--surface)] bg-amber-400 flex items-center justify-center text-[10px] font-bold text-[#78350f]">
                         S1
                       </div>
-                      <div className="size-7 rounded-full border-2 border-white bg-purple-400 flex items-center justify-center text-[10px] font-bold text-white">
+                      <div className="size-7 rounded-full border-2 border-[var(--surface)] bg-purple-400 flex items-center justify-center text-[10px] font-bold text-white">
                         S2
                       </div>
-                      <div className="size-7 rounded-full border-2 border-white bg-blue-400 flex items-center justify-center text-[10px] font-bold text-white">
+                      <div className="size-7 rounded-full border-2 border-[var(--surface)] bg-blue-400 flex items-center justify-center text-[10px] font-bold text-white">
                         S3
                       </div>
-                      <div className="flex size-7 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-[9px] font-bold text-slate-600">
+                      <div className="flex size-7 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-slate-100 text-[9px] font-bold text-slate-600">
                         +{item.studentCount || 0}
                       </div>
                     </div>

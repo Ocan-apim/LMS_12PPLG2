@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
+import {
+  isSpecialSubjectCategory,
+  normalizeSubjectCategory,
+  parseApplicableGrades,
+} from "@/lib/subject-classification";
 import { Subject, User } from "@/models";
 
 type RouteContext = {
@@ -39,19 +44,74 @@ export async function PUT(req: Request, context: RouteContext) {
     await connectDB();
     const body = await req.json();
 
-    const { name, code, category, departmentId, grade, description, isActive } = body;
+    const {
+      name,
+      code,
+      category,
+      departmentId,
+      applicableGrades,
+      grade,
+      description,
+      isActive,
+    } = body;
+
+    const normalizedCategory =
+      category !== undefined ? normalizeSubjectCategory(category) : undefined;
+
+    if (
+      normalizedCategory &&
+      isSpecialSubjectCategory(normalizedCategory) &&
+      !departmentId
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Jurusan wajib dipilih untuk mata pelajaran Khusus Jurusan",
+        },
+        { status: 400 }
+      );
+    }
+
+    let resolvedApplicableGrades: number[] | undefined;
+    let resolvedLegacyGrade: string | undefined = grade;
+    if (applicableGrades !== undefined) {
+      const parsed = parseApplicableGrades(applicableGrades);
+      if (parsed.error) {
+        return NextResponse.json(
+          { success: false, message: parsed.error },
+          { status: 400 }
+        );
+      }
+      resolvedApplicableGrades = parsed.grades;
+      resolvedLegacyGrade =
+        parsed.grades.length === 3 ? "Semua" : parsed.grades.join(",");
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      isActive: isActive !== undefined ? isActive : true,
+    };
+    if (name !== undefined) updatePayload.name = name.trim();
+    if (code !== undefined) updatePayload.code = code.toUpperCase().trim();
+    if (normalizedCategory !== undefined) {
+      updatePayload.category = normalizedCategory;
+      updatePayload.departmentId =
+        isSpecialSubjectCategory(normalizedCategory) && departmentId
+          ? departmentId
+          : null;
+    }
+    if (resolvedApplicableGrades !== undefined) {
+      updatePayload.applicableGrades = resolvedApplicableGrades;
+    }
+    if (resolvedLegacyGrade !== undefined) {
+      updatePayload.grade = resolvedLegacyGrade;
+    }
+    if (description !== undefined) {
+      updatePayload.description = description;
+    }
 
     const updated = await Subject.findByIdAndUpdate(
       id,
-      {
-        name: name ? name.trim() : undefined,
-        code: code ? code.toUpperCase().trim() : undefined,
-        category,
-        departmentId: category === "Kejuruan" && departmentId ? departmentId : undefined,
-        grade,
-        description,
-        isActive: isActive !== undefined ? isActive : true,
-      },
+      updatePayload,
       { new: true, runValidators: true }
     )
       .populate("departmentId", "name code")

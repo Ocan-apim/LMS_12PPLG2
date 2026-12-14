@@ -192,13 +192,13 @@ export function WaliKelasGrades({
       />
 
       {/* Policy / Read-Only Notice */}
-      <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-xs text-blue-900">
-        <Info className="mt-0.5 size-4 shrink-0 text-blue-600" />
+      <div className="notice-info flex items-start gap-3 rounded-2xl border p-4 text-xs">
+        <Info className="notice-icon mt-0.5 size-4 shrink-0" />
         <div className="space-y-0.5 leading-relaxed">
-          <p className="font-semibold">
+          <p className="notice-title font-semibold">
             Sumber Data Nilai &amp; Status Read-Only
           </p>
-          <p className="text-blue-800/90">
+          <p className="notice-text">
             {data.gradingPolicy.sourceDescription}{" "}
             {data.gradingPolicy.calculationNote} Wali Kelas hanya dapat
             memantau nilai tanpa mengubah skor, status penilaian, atau umpan
@@ -208,7 +208,7 @@ export function WaliKelasGrades({
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="notice-danger rounded-2xl border px-4 py-3 text-sm">
           {error}
         </div>
       )}

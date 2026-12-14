@@ -30,6 +30,57 @@ const ClassSchema = new Schema<IClass>(
 );
 
 ClassSchema.index({ homeroomTeacherId: 1, isActive: 1 });
+ClassSchema.index(
+  { homeroomTeacherId: 1 },
+  {
+    name: "unique_active_homeroom_teacher",
+    unique: true,
+    partialFilterExpression: {
+      isActive: true,
+      homeroomTeacherId: { $type: "objectId" },
+    },
+  }
+);
 
 export const ClassModel =
   models.Class || model<IClass>("Class", ClassSchema);
+
+let homeroomIndexReadyPromise: Promise<void> | null = null;
+
+/**
+ * Ensures the partial unique index `unique_active_homeroom_teacher` exists on
+ * the `classes` collection so two active rombels can never share the same
+ * `homeroomTeacherId`, while archived (`isActive: false`) and unassigned
+ * rombels remain unrestricted.
+ */
+export async function ensureClassHomeroomTeacherIndex(): Promise<void> {
+  if (!homeroomIndexReadyPromise) {
+    homeroomIndexReadyPromise = (async () => {
+      try {
+        const collection = ClassModel.collection;
+        const indexes = await collection.indexes();
+        const existingIdx = indexes.find(
+          (idx) => idx.name === "unique_active_homeroom_teacher"
+        );
+
+        if (!existingIdx) {
+          await collection.createIndex(
+            { homeroomTeacherId: 1 },
+            {
+              name: "unique_active_homeroom_teacher",
+              unique: true,
+              partialFilterExpression: {
+                isActive: true,
+                homeroomTeacherId: { $type: "objectId" },
+              },
+            }
+          );
+        }
+      } catch (err) {
+        homeroomIndexReadyPromise = null;
+        throw err;
+      }
+    })();
+  }
+  return homeroomIndexReadyPromise;
+}

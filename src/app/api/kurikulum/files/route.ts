@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/session";
 import { CourseClass, Material, Assignment } from "@/models";
 
 export async function GET() {
-  const { session, error } = await requireRole(["kurikulum"]);
+  const { session, error } = await requireRole(["kurikulum", "kepsek"]);
   if (error || !session) return error;
 
   try {

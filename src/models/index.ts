@@ -1,5 +1,5 @@
 export { User, ensureUserKodeGuruIndex } from "./User";
-export { ClassModel } from "./Class";
+export { ClassModel, ensureClassHomeroomTeacherIndex } from "./Class";
 export { Subject } from "./Subject";
 export { Material } from "./Material";
 export { Assignment } from "./Assignment";
@@ -18,3 +18,8 @@ export { StudentEvent } from "./StudentEvent";
 export { TeacherActivityLog } from "./TeacherActivityLog";
 export { MediaAsset } from "./MediaAsset";
 export { FinalGrade } from "./FinalGrade";
+export { SubjectGroupAssignment } from "./SubjectGroupAssignment";
+export { SubjectRombelOverride } from "./SubjectRombelOverride";
+export { RaporWeightConfig } from "./RaporWeightConfig";
+export { RaporImportBatch } from "./RaporImportBatch";
+export { RaporRecord } from "./RaporRecord";

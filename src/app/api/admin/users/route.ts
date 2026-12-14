@@ -9,6 +9,10 @@ import {
 } from "@/lib/activation";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
+import {
+  isUserManagementRole,
+  USER_MANAGEMENT_ALLOWED_ROLES,
+} from "@/lib/account-management-guards";
 import { User } from "@/models";
 import { ensureUserEmailIndex } from "@/models/User";
 
@@ -26,9 +30,21 @@ export async function GET(req: Request) {
     const status = searchParams.get("status");
     const activationStatus = searchParams.get("activationStatus");
 
-    const andConditions: Record<string, unknown>[] = [];
+    const andConditions: Record<string, unknown>[] = [
+      { role: { $in: [...USER_MANAGEMENT_ALLOWED_ROLES] } },
+    ];
 
     if (role && role !== "all") {
+      if (!isUserManagementRole(role)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Akses ke role tersebut tidak diizinkan melalui Manajemen Pengguna.",
+          },
+          { status: 403 }
+        );
+      }
       andConditions.push({ role });
     }
 
@@ -101,13 +117,15 @@ export async function GET(req: Request) {
       };
     });
 
+    const [guruCount, siswaCount] = await Promise.all([
+      User.countDocuments({ role: "guru" }),
+      User.countDocuments({ role: "siswa" }),
+    ]);
+
     const counts = {
-      all: await User.countDocuments(),
-      guru: await User.countDocuments({ role: "guru" }),
-      siswa: await User.countDocuments({ role: "siswa" }),
-      kurikulum: await User.countDocuments({ role: "kurikulum" }),
-      kepsek: await User.countDocuments({ role: "kepsek" }),
-      admin: await User.countDocuments({ role: "admin" }),
+      all: guruCount + siswaCount,
+      guru: guruCount,
+      siswa: siswaCount,
     };
 
     return NextResponse.json({ success: true, data: users, counts });
@@ -154,6 +172,17 @@ export async function POST(req: Request) {
             : "Nama, email, dan role wajib diisi",
         },
         { status: 400 }
+      );
+    }
+
+    if (!isUserManagementRole(role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Role tidak diizinkan. Manajemen Pengguna hanya dapat membuat akun Guru atau Siswa.",
+        },
+        { status: 403 }
       );
     }
 

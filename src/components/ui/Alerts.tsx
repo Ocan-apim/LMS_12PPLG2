@@ -64,7 +64,7 @@ export function Alert({
         <button
           type="button"
           onClick={onDismiss}
-          className="shrink-0 rounded-md p-1 opacity-70 transition hover:bg-white/60 hover:opacity-100"
+          className="shrink-0 rounded-md p-1 opacity-70 transition hover:bg-white/60 dark:hover:bg-white/10 hover:opacity-100"
           aria-label="Tutup notifikasi"
         >
           <X className="size-4" />
@@ -162,7 +162,7 @@ export function ToastViewport({
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
-              className="shrink-0 rounded-md p-1 opacity-70 transition hover:bg-white/60 hover:opacity-100"
+              className="shrink-0 rounded-md p-1 opacity-70 transition hover:bg-white/60 dark:hover:bg-white/10 hover:opacity-100"
               aria-label="Tutup toast"
             >
               <X className="size-4" />

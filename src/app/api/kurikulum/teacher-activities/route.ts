@@ -24,7 +24,7 @@ import {
 } from "@/lib/teacher-activity-pure";
 
 export async function GET(req: Request) {
-  const { error } = await requireRole(["kurikulum"]);
+  const { error } = await requireRole(["kurikulum", "kepsek"]);
   if (error) return error;
 
   try {

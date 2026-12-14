@@ -13,13 +13,24 @@ import {
   Layers,
   Upload,
 } from "lucide-react";
-import { Button, Spinner, Badge } from "@/components/ui";
+import { Button, Spinner } from "@/components/ui";
+import {
+  formatApplicableGradesLabel,
+  getSubjectApplicableGrades,
+  isSpecialSubjectCategory,
+  normalizeSubjectCategory,
+  VALID_APPLICABLE_GRADES,
+  type ApplicableGrade,
+  type LegacySubjectCategory,
+  type SubjectCategory,
+} from "@/lib/subject-classification";
 
 interface SubjectItem {
   _id: string;
   name: string;
   code: string;
-  category: "Umum" | "Kejuruan";
+  category: LegacySubjectCategory;
+  applicableGrades?: number[];
   grade: string;
   departmentId?: { _id: string; name: string; code: string };
   teacherIds?: Array<{ _id: string; name: string; kodeGuru?: string; degree?: string }>;
@@ -59,10 +70,9 @@ export default function AdminSubjectsPage() {
   const [formData, setFormData] = useState({
     name: "",
     code: "",
-    category: "Umum" as "Umum" | "Kejuruan",
+    category: "Umum" as SubjectCategory,
     departmentId: "",
-    grade: "Semua",
-    teacherIds: [] as string[],
+    applicableGrades: [10, 11, 12] as ApplicableGrade[],
     description: "",
   });
 
@@ -111,8 +121,7 @@ export default function AdminSubjectsPage() {
       code: "",
       category: "Umum",
       departmentId: "",
-      grade: "Semua",
-      teacherIds: [],
+      applicableGrades: [10, 11, 12],
       description: "",
     });
     setFormError("");
@@ -121,13 +130,14 @@ export default function AdminSubjectsPage() {
 
   function handleOpenEdit(s: SubjectItem) {
     setEditingSubject(s);
+    const resolvedGrades = getSubjectApplicableGrades(s);
     setFormData({
       name: s.name,
       code: s.code,
-      category: s.category,
+      category: normalizeSubjectCategory(s.category),
       departmentId: s.departmentId?._id || "",
-      grade: s.grade || "Semua",
-      teacherIds: s.teacherIds ? s.teacherIds.map((t) => t._id) : [],
+      applicableGrades:
+        resolvedGrades.length > 0 ? resolvedGrades : [10, 11, 12],
       description: s.description || "",
     });
     setFormError("");
@@ -140,6 +150,16 @@ export default function AdminSubjectsPage() {
 
     if (!formData.name.trim() || !formData.code.trim()) {
       setFormError("Nama dan kode mata pelajaran wajib diisi");
+      return;
+    }
+
+    if (formData.category === "Khusus Jurusan" && !formData.departmentId) {
+      setFormError("Jurusan wajib dipilih untuk kategori Khusus Jurusan");
+      return;
+    }
+
+    if (formData.applicableGrades.length === 0) {
+      setFormError("Pilih minimal 1 jenjang kelas (X, XI, atau XII)");
       return;
     }
 
@@ -157,8 +177,9 @@ export default function AdminSubjectsPage() {
           name: formData.name,
           code: formData.code,
           category: formData.category,
-          departmentId: formData.departmentId,
-          grade: formData.grade,
+          departmentId:
+            formData.category === "Khusus Jurusan" ? formData.departmentId : "",
+          applicableGrades: formData.applicableGrades,
           description: formData.description,
         }),
       });
@@ -243,9 +264,9 @@ export default function AdminSubjectsPage() {
             <Layers className="size-6" />
           </div>
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">MAPEL KEJURUAN</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">KHUSUS JURUSAN</div>
             <div className="text-2xl font-bold text-slate-800">
-              {subjects.filter((s) => s.category === "Kejuruan").length}
+              {subjects.filter((s) => isSpecialSubjectCategory(s.category)).length}
             </div>
           </div>
         </div>
@@ -284,7 +305,7 @@ export default function AdminSubjectsPage() {
           >
             <option value="all">Semua Kategori</option>
             <option value="Umum">Umum</option>
-            <option value="Kejuruan">Kejuruan</option>
+            <option value="Khusus Jurusan">Khusus Jurusan</option>
           </select>
 
           <select
@@ -310,6 +331,7 @@ export default function AdminSubjectsPage() {
               <th className="py-3.5 px-6">Kode</th>
               <th className="py-3.5 px-6">Nama Mata Pelajaran</th>
               <th className="py-3.5 px-6">Kategori / Jurusan</th>
+              <th className="py-3.5 px-6">Jenjang</th>
               <th className="py-3.5 px-6">Guru Pengampu</th>
               <th className="py-3.5 px-6 text-right">Aksi</th>
             </tr>
@@ -317,14 +339,14 @@ export default function AdminSubjectsPage() {
           <tbody className="divide-y divide-slate-100 text-sm">
             {loading ? (
               <tr>
-                <td colSpan={5} className="py-12 text-center text-slate-400">
+                <td colSpan={6} className="py-12 text-center text-slate-400">
                   <Spinner size="md" />
                   <span className="ml-2">Memuat mata pelajaran...</span>
                 </td>
               </tr>
             ) : subjects.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-12 text-center text-slate-500">
+                <td colSpan={6} className="py-12 text-center text-slate-500">
                   Tidak ada mata pelajaran yang ditemukan.
                 </td>
               </tr>
@@ -346,19 +368,26 @@ export default function AdminSubjectsPage() {
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${
-                          s.category === "Kejuruan"
+                          isSpecialSubjectCategory(s.category)
                             ? "bg-purple-50 text-purple-700 border border-purple-200"
                             : "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {s.category}
+                        {normalizeSubjectCategory(s.category)}
                       </span>
-                      {s.departmentId && (
+                      {isSpecialSubjectCategory(s.category) && s.departmentId ? (
                         <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 border border-blue-200">
                           {s.departmentId.code}
                         </span>
-                      )}
+                      ) : !isSpecialSubjectCategory(s.category) ? (
+                        <span className="text-xs text-slate-400">Semua Jurusan</span>
+                      ) : null}
                     </div>
+                  </td>
+                  <td className="py-4 px-6">
+                    <span className="inline-flex rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
+                      {formatApplicableGradesLabel(getSubjectApplicableGrades(s))}
+                    </span>
                   </td>
                   <td className="py-4 px-6">
                     <div className="flex flex-wrap gap-1">
@@ -462,27 +491,32 @@ export default function AdminSubjectsPage() {
                   <select
                     value={formData.category}
                     onChange={(e) =>
-                      setFormData({ ...formData, category: e.target.value as "Umum" | "Kejuruan" })
+                      setFormData({
+                        ...formData,
+                        category: e.target.value as SubjectCategory,
+                        departmentId:
+                          e.target.value === "Umum" ? "" : formData.departmentId,
+                      })
                     }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                   >
-                    <option value="Umum">Umum (Muatan Nasional / Kewilayahan)</option>
-                    <option value="Kejuruan">Kejuruan (C2 / C3 Keahlian)</option>
+                    <option value="Umum">Umum (Semua Jurusan)</option>
+                    <option value="Khusus Jurusan">Khusus Jurusan</option>
                   </select>
                 </div>
               </div>
 
-              {formData.category === "Kejuruan" && (
+              {formData.category === "Khusus Jurusan" && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Jurusan Terkait
+                    Jurusan Terkait <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.departmentId}
                     onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                   >
-                    <option value="">-- Pilih Jurusan Kejuruan --</option>
+                    <option value="">-- Pilih Jurusan --</option>
                     {departments.map((d) => (
                       <option key={d._id} value={d._id}>
                         {d.code} - {d.name}
@@ -491,6 +525,44 @@ export default function AdminSubjectsPage() {
                   </select>
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Jenjang Berlaku <span className="text-rose-500">*</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {VALID_APPLICABLE_GRADES.map((g) => {
+                    const checked = formData.applicableGrades.includes(g);
+                    return (
+                      <label
+                        key={g}
+                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                          checked
+                            ? "border-blue-500 bg-blue-50 text-blue-700"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const next = checked
+                              ? formData.applicableGrades.filter((x) => x !== g)
+                              : [...formData.applicableGrades, g].sort(
+                                  (a, b) => a - b
+                                );
+                            setFormData({ ...formData, applicableGrades: next });
+                          }}
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                        <span>
+                          Kelas {g === 10 ? "X (10)" : g === 11 ? "XI (11)" : "XII (12)"}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

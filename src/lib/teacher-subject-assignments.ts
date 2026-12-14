@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose from "mongoose";
+import { isSpecialSubjectCategory } from "@/lib/subject-classification";
 import {
   User,
   Subject,
@@ -192,7 +193,7 @@ export function checkSubjectRombelMajorCompatibility(
     };
   }
 
-  if (subject.category !== "Kejuruan") {
+  if (!isSpecialSubjectCategory(subject.category)) {
     return { eligible: true };
   }
 
@@ -259,7 +260,7 @@ export interface AssignedSubjectWithRombels {
   _id: string;
   name: string;
   code: string;
-  category: "Umum" | "Kejuruan";
+  category: "Umum" | "Khusus Jurusan" | "Kejuruan";
   departmentId: {
     _id: string;
     name: string;

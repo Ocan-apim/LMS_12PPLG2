@@ -12,6 +12,10 @@ import {
 } from "@/lib/teacher-class-cleanup";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
+import {
+  isProtectedAdminRole,
+  isUserManagementRole,
+} from "@/lib/account-management-guards";
 import { User } from "@/models";
 import { ensureUserEmailIndex } from "@/models/User";
 
@@ -40,6 +44,17 @@ export async function GET(_req: Request, context: RouteContext) {
       return NextResponse.json(
         { success: false, message: "Pengguna tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (!isUserManagementRole(user.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Akun dengan role tersebut tidak dapat diakses melalui Manajemen Pengguna.",
+        },
+        { status: 403 }
       );
     }
 
@@ -82,6 +97,17 @@ export async function PATCH(req: Request, context: RouteContext) {
       );
     }
 
+    if (!isUserManagementRole(currentUser.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Akun Admin, Kurikulum, dan Kepsek tidak dapat diubah melalui Manajemen Pengguna.",
+        },
+        { status: 403 }
+      );
+    }
+
     const {
       name,
       email,
@@ -97,6 +123,17 @@ export async function PATCH(req: Request, context: RouteContext) {
       mustChangePassword,
       requireActivation,
     } = body;
+
+    if (role !== undefined && !isUserManagementRole(role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Tidak diizinkan mengubah role akun menjadi Admin, Kurikulum, atau Kepsek melalui Manajemen Pengguna.",
+        },
+        { status: 403 }
+      );
+    }
 
     // Prevent admin from deactivating themselves
     if (session?.id === id && isActive === false) {
@@ -300,6 +337,27 @@ export async function DELETE(_req: Request, context: RouteContext) {
       return NextResponse.json(
         { success: false, message: "Pengguna tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (isProtectedAdminRole(targetUser.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Akun Admin dilindungi dan tidak dapat dihapus.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!isUserManagementRole(targetUser.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Akun Kurikulum dan Kepsek tidak dapat dihapus melalui Manajemen Pengguna.",
+        },
+        { status: 403 }
       );
     }
 

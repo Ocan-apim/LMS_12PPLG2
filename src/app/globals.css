@@ -1,5 +1,10 @@
 @import "tailwindcss" source(none);
+@import "./dark-extended.css";
 @source "..";
+
+/* Make Tailwind's `dark:` variant follow the app theme (`html.dark`, toggled by
+   ThemeProvider) instead of the OS `prefers-color-scheme` setting. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light dark;
@@ -44,6 +49,12 @@
   --danger: #dc2626;
   --shadow: 0 10px 30px rgba(13, 72, 145, 0.07);
   --shadow-strong: 0 18px 48px rgba(13, 72, 145, 0.13);
+
+  /* Chart tokens (inline SVG charts) */
+  --chart-grid: #f1f5f9;
+  --chart-grid-student: #edf0f6;
+  --chart-label: #64748b;
+  --chart-dot-ring: #ffffff;
 }
 
 /* Task 6 & 9: Centralized Dark Mode Semantic Tokens */
@@ -80,6 +91,11 @@ html.dark {
   --danger: #ef4444;
   --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
   --shadow-strong: 0 20px 50px rgba(2, 6, 23, 0.65);
+
+  --chart-grid: #26344f;
+  --chart-grid-student: #26344f;
+  --chart-label: #94a3b8;
+  --chart-dot-ring: #131c31;
 }
 
 @theme inline {
@@ -111,6 +127,49 @@ body {
   --primary-hover: #075ab5;
   --primary-soft: #e7f1ff;
 }
+
+/* ============================================================================
+   Theme-aware notice panels (info / danger)
+   Light values reproduce the previous bg-blue-50/70 + border-blue-100 and
+   bg-rose-50 + border-rose-200 panels exactly; dark values are chosen for
+   >= 4.5:1 text contrast on the dark surface. Children opt in via
+   .notice-title / .notice-text / .notice-icon.
+   ============================================================================ */
+.notice-info {
+  border-color: #dbeafe;
+  background-color: rgb(239 246 255 / 0.7);
+  color: #1e3a8a;
+}
+.notice-info .notice-title { color: #1e3a8a; }
+.notice-info .notice-text { color: rgb(30 64 175 / 0.9); }
+.notice-info .notice-icon { color: #2563eb; }
+
+.notice-danger {
+  border-color: #fecdd3;
+  background-color: #fff1f2;
+  color: #be123c;
+}
+.notice-danger .notice-title { color: #881337; }
+.notice-danger .notice-text { color: #be123c; }
+.notice-danger .notice-icon { color: #e11d48; }
+
+html.dark .notice-info {
+  border-color: rgba(96, 165, 250, 0.4);
+  background-color: rgba(59, 130, 246, 0.14);
+  color: #dbeafe;
+}
+html.dark .notice-info .notice-title { color: #eff6ff; }
+html.dark .notice-info .notice-text { color: #bfdbfe; }
+html.dark .notice-info .notice-icon { color: #60a5fa; }
+
+html.dark .notice-danger {
+  border-color: rgba(251, 113, 133, 0.4);
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #ffe4e6;
+}
+html.dark .notice-danger .notice-title { color: #fff1f2; }
+html.dark .notice-danger .notice-text { color: #fecdd3; }
+html.dark .notice-danger .notice-icon { color: #fb7185; }
 
 /* Subtle Learnix Blue corner gradients on internal white content containers (Light Mode) */
 main :is(.bg-white, .bg-white\/95):not(input):not(select):not(textarea):not(button) {
@@ -160,6 +219,7 @@ html.dark body:not(:has([data-landing-page="true"])) :is(
 
 html.dark body:not(:has([data-landing-page="true"])) :is(
   .bg-slate-100,
+  .bg-slate-200,
   .bg-slate-200\/60
 ):not([data-sidebar="true"] *) {
   background-color: #1e293b !important;
@@ -340,11 +400,30 @@ html.dark body:not(:has([data-landing-page="true"])) :is(
   border-color: #283754 !important;
 }
 
+html.dark body:not(:has([data-landing-page="true"])) input::placeholder,
+html.dark body:not(:has([data-landing-page="true"])) textarea::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1;
+}
+
+/* Keep the focus state visible: the form-control override above forces a fixed
+   border color, which would otherwise swallow `focus:border-*` utilities. */
 html.dark body:not(:has([data-landing-page="true"])) :is(
-  input::placeholder,
-  textarea::placeholder
-) {
-  color: #64748b !important;
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea
+):not([data-sidebar="true"] *):focus {
+  border-color: var(--primary) !important;
+  outline: none;
+}
+
+html.dark body:not(:has([data-landing-page="true"])) :is(button, a, summary, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+html.dark body:not(:has([data-landing-page="true"])) :is(input, select, textarea)[disabled] {
+  opacity: 0.7;
 }
 
 /* Table row hover in Dark Mode */
@@ -428,6 +507,86 @@ html {
 
   .animate-drop-row {
     animation-play-state: running;
+  }
+}
+
+/* ============================================================================
+   Responsive safety nets (mobile / tablet)
+   - Any wrapper that directly contains a <table> scrolls horizontally inside
+     itself instead of clipping the table or stretching the whole page.
+   - Tables opted in with data-responsive="cards" turn their rows into labelled
+     cards below the md breakpoint (labels are filled in by
+     ResponsiveTableLabels from the <th> text). Desktop is untouched.
+   ============================================================================ */
+main :has(> table) {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  main table[data-responsive="cards"],
+  main table[data-responsive="cards"] > tbody,
+  main table[data-responsive="cards"] > tfoot {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  main table[data-responsive="cards"] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  main table[data-responsive="cards"] > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.875rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  main table[data-responsive="cards"] > tbody > tr:last-child {
+    border-bottom: 0;
+  }
+
+  main table[data-responsive="cards"] > tbody > tr > td,
+  main table[data-responsive="cards"] > tbody > tr > th {
+    display: block;
+    min-width: 0;
+    padding: 0 !important;
+    border: 0;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  main table[data-responsive="cards"] > tbody > tr > td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  main table[data-responsive="cards"] > tbody > tr > td:first-child,
+  main table[data-responsive="cards"] > tbody > tr > td:last-child,
+  main table[data-responsive="cards"] > tbody > tr > td[data-label=""],
+  main table[data-responsive="cards"] > tbody > tr > td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  main table[data-responsive="cards"] > tbody > tr > td:last-child:not(:first-child) {
+    padding-top: 0.25rem !important;
   }
 }
 

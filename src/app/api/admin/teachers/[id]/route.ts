@@ -13,6 +13,11 @@ import { requireRole } from "@/lib/session";
 import { User, ClassModel, ensureUserKodeGuruIndex } from "@/models";
 import { getTeacherAssignedSubjectsAndRombels } from "@/lib/teacher-subject-assignments";
 import { validateKodeGuru } from "@/lib/kode-guru";
+import {
+  ensureHomeroomIndexOrErrorResponse,
+  isHomeroomUniqueIndexError,
+  isMongoDuplicateKeyError,
+} from "@/lib/homeroom-index";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -119,6 +124,11 @@ export async function PUT(req: Request, context: RouteContext) {
         : isHomeroomTeacher === undefined && oldClassId
           ? oldClassId
           : null;
+
+    if (isHomeroomTeacher !== undefined || homeroomClassId !== undefined) {
+      const indexErrorResponse = await ensureHomeroomIndexOrErrorResponse();
+      if (indexErrorResponse) return indexErrorResponse;
+    }
 
     if (newClassId && oldClassId !== newClassId) {
       const existingClass = await ClassModel.findById(newClassId);
@@ -316,12 +326,16 @@ export async function PUT(req: Request, context: RouteContext) {
         : updated,
     });
   } catch (err: unknown) {
-    if (
-      err &&
-      typeof err === "object" &&
-      "code" in err &&
-      (err as { code?: number }).code === 11000
-    ) {
+    if (isHomeroomUniqueIndexError(err)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Guru tersebut sudah menjadi Wali Kelas di rombel aktif lain.",
+        },
+        { status: 409 }
+      );
+    }
+    if (isMongoDuplicateKeyError(err)) {
       return NextResponse.json(
         {
           success: false,

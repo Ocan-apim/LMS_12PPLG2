@@ -25,6 +25,14 @@ import {
   Spinner,
 } from "@/components/ui";
 import { SharedClassDetail } from "@/components/class/SharedClassDetail";
+import {
+  generateNextRombels,
+  MAX_BULK_ROMBEL_COUNT,
+  MAX_ROMBEL_CAPACITY,
+  MIN_BULK_ROMBEL_COUNT,
+  MIN_ROMBEL_CAPACITY,
+  type ExistingClassSummary,
+} from "@/lib/bulk-rombel";
 
 interface ClassItem {
   _id: string;
@@ -134,6 +142,7 @@ export default function AdminClassesPage() {
   } | null>(null);
   const [teachers, setTeachers] = useState<TeacherOption[]>([]);
   const [departments, setDepartments] = useState<DeptOption[]>([]);
+  const [allClassSummaries, setAllClassSummaries] = useState<ExistingClassSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -146,6 +155,8 @@ export default function AdminClassesPage() {
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [bulkRombelCount, setBulkRombelCount] = useState<number>(1);
+  const [bulkWalasByParallel, setBulkWalasByParallel] = useState<Record<number, string>>({});
 
   // View students modal
   const [viewStudentsClass, setViewStudentsClass] = useState<ClassItem | null>(null);
@@ -206,6 +217,9 @@ export default function AdminClassesPage() {
 
       if (classJson.success) {
         setClasses(classJson.data);
+        if (Array.isArray(classJson.allClassSummaries)) {
+          setAllClassSummaries(classJson.allClassSummaries);
+        }
         if (Array.isArray(classJson.legacyCourseClasses)) {
           setLegacyCourseClasses(classJson.legacyCourseClasses);
         }
@@ -240,6 +254,70 @@ export default function AdminClassesPage() {
     return `${roman} ${code} ${parallelNum}`;
   }
 
+  const selectedDeptObj = departments.find((d) => d._id === formData.departmentId) || null;
+  const isValidBulkCount =
+    Number.isInteger(bulkRombelCount) &&
+    bulkRombelCount >= MIN_BULK_ROMBEL_COUNT &&
+    bulkRombelCount <= MAX_BULK_ROMBEL_COUNT;
+
+  const generatedBulkRombels =
+    !editingClass && selectedDeptObj && isValidBulkCount
+      ? generateNextRombels({
+          grade: formData.grade,
+          departmentId: selectedDeptObj._id,
+          departmentCode: selectedDeptObj.code,
+          count: bulkRombelCount,
+          existingClasses: allClassSummaries,
+        })
+      : [];
+
+  // Map teacherId -> active class summary across ALL active rombels globally
+  const activeWalasByTeacherId = new Map<string, ExistingClassSummary>();
+  for (const c of allClassSummaries) {
+    if (c.isActive !== false && c.homeroomTeacherId) {
+      activeWalasByTeacherId.set(String(c.homeroomTeacherId), c);
+    }
+  }
+
+  function handleBulkCountChange(rawValue: string) {
+    if (rawValue.trim() === "") {
+      setBulkRombelCount(0);
+      setBulkWalasByParallel({});
+      return;
+    }
+    const parsed = Number(rawValue);
+    const nextCount = Number.isFinite(parsed) ? Math.floor(parsed) : 0;
+    setBulkRombelCount(nextCount);
+
+    if (
+      selectedDeptObj &&
+      Number.isInteger(nextCount) &&
+      nextCount >= MIN_BULK_ROMBEL_COUNT &&
+      nextCount <= MAX_BULK_ROMBEL_COUNT
+    ) {
+      const nextSlots = generateNextRombels({
+        grade: formData.grade,
+        departmentId: selectedDeptObj._id,
+        departmentCode: selectedDeptObj.code,
+        count: nextCount,
+        existingClasses: allClassSummaries,
+      });
+      const validParallels = new Set(nextSlots.map((s) => s.parallelNumber));
+      setBulkWalasByParallel((prev) => {
+        const pruned: Record<number, string> = {};
+        for (const [key, val] of Object.entries(prev)) {
+          const pNum = Number(key);
+          if (validParallels.has(pNum) && val) {
+            pruned[pNum] = val;
+          }
+        }
+        return pruned;
+      });
+    } else {
+      setBulkWalasByParallel({});
+    }
+  }
+
   function handleOpenCreateModal() {
     setEditingClass(null);
     const defaultDept = departments[0]?._id || "";
@@ -252,6 +330,8 @@ export default function AdminClassesPage() {
       maxCapacity: 36,
       academicYear: "2024/2025 - Genap",
     });
+    setBulkRombelCount(1);
+    setBulkWalasByParallel({});
     setFormError("");
     setIsModalOpen(true);
   }
@@ -275,10 +355,82 @@ export default function AdminClassesPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setFormError("");
 
     if (!formData.departmentId) {
       setFormError("Silakan pilih jurusan terlebih dahulu.");
+      return;
+    }
+
+    const parsedCapacity = Number(formData.maxCapacity);
+    if (
+      !Number.isInteger(parsedCapacity) ||
+      parsedCapacity < MIN_ROMBEL_CAPACITY ||
+      parsedCapacity > MAX_ROMBEL_CAPACITY
+    ) {
+      setFormError(
+        `Kapasitas maksimal siswa harus bilangan bulat antara ${MIN_ROMBEL_CAPACITY} hingga ${MAX_ROMBEL_CAPACITY}.`
+      );
+      return;
+    }
+
+    if (!editingClass) {
+      if (!isValidBulkCount || generatedBulkRombels.length === 0) {
+        setFormError(
+          `Jumlah rombel harus bilangan bulat antara ${MIN_BULK_ROMBEL_COUNT} hingga ${MAX_BULK_ROMBEL_COUNT}.`
+        );
+        return;
+      }
+
+      const selectedTeachersInBatch = new Set<string>();
+      for (const slot of generatedBulkRombels) {
+        const tid = bulkWalasByParallel[slot.parallelNumber] || "";
+        if (tid) {
+          if (selectedTeachersInBatch.has(tid)) {
+            setFormError("Satu guru tidak dapat dipilih untuk lebih dari satu rombel.");
+            return;
+          }
+          selectedTeachersInBatch.add(tid);
+        }
+      }
+
+      setSubmitting(true);
+      try {
+        const res = await fetch("/api/admin/classes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            grade: formData.grade,
+            departmentId: formData.departmentId,
+            academicYear: formData.academicYear,
+            maxCapacity: parsedCapacity,
+            rombels: generatedBulkRombels.map((slot) => ({
+              parallelNumber: slot.parallelNumber,
+              name: slot.name,
+              homeroomTeacherId: bulkWalasByParallel[slot.parallelNumber] || null,
+            })),
+          }),
+        });
+
+        const json = await res.json();
+        if (!json.success) {
+          setFormError(json.message || "Gagal membuat rombel");
+        } else {
+          setIsModalOpen(false);
+          setArchiveNotice({
+            type: "success",
+            message:
+              json.message ||
+              `${generatedBulkRombels.length} rombel berhasil dibuat.`,
+          });
+          loadData();
+        }
+      } catch (err: unknown) {
+        setFormError(err instanceof Error ? err.message : "Terjadi kesalahan");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -291,16 +443,13 @@ export default function AdminClassesPage() {
     setSubmitting(true);
 
     try {
-      const url = editingClass
-        ? `/api/admin/classes/${editingClass._id}`
-        : "/api/admin/classes";
-      const method = editingClass ? "PUT" : "POST";
-
+      const url = `/api/admin/classes/${editingClass._id}`;
       const res = await fetch(url, {
-        method,
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
+          maxCapacity: parsedCapacity,
           name: generatedName,
         }),
       });
@@ -1039,11 +1188,11 @@ export default function AdminClassesPage() {
         </table>
       </div>
 
-      {/* Modal Tambah / Edit Kelas matching Image 4 Top */}
+      {/* Modal Tambah / Edit Kelas */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="flex size-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
                   <GraduationCap className="size-4" />
@@ -1053,6 +1202,7 @@ export default function AdminClassesPage() {
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
               >
@@ -1060,7 +1210,7 @@ export default function AdminClassesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            <form onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto">
               {formError && (
                 <div className="flex items-center gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700 border border-rose-200">
                   <AlertCircle className="size-4 shrink-0" />
@@ -1089,6 +1239,9 @@ export default function AdminClassesPage() {
                           grade: newGrade,
                           name: generateStandardName(newGrade, prev.departmentId, prev.parallelNumber),
                         }));
+                        if (!editingClass) {
+                          setBulkWalasByParallel({});
+                        }
                       }}
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                     >
@@ -1117,6 +1270,9 @@ export default function AdminClassesPage() {
                           departmentId: newDeptId,
                           name: generateStandardName(prev.grade, newDeptId, prev.parallelNumber),
                         }));
+                        if (!editingClass) {
+                          setBulkWalasByParallel({});
+                        }
                       }}
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                     >
@@ -1129,65 +1285,90 @@ export default function AdminClassesPage() {
                     </select>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="admin-class-parallel"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Nomor Paralel (Rombel)
-                    </label>
-                    <input
-                      id="admin-class-parallel"
-                      name="parallelNumber"
-                      type="number"
-                      min={1}
-                      max={20}
-                      required
-                      value={formData.parallelNumber}
-                      onChange={(e) => {
-                        const newNum = Math.max(1, Number(e.target.value) || 1);
-                        setFormData((prev) => ({
-                          ...prev,
-                          parallelNumber: newNum,
-                          name: generateStandardName(prev.grade, prev.departmentId, newNum),
-                        }));
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
-                    />
-                  </div>
+                  {editingClass ? (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="admin-class-parallel"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          Nomor Paralel (Rombel)
+                        </label>
+                        <input
+                          id="admin-class-parallel"
+                          name="parallelNumber"
+                          type="number"
+                          min={1}
+                          max={20}
+                          required
+                          value={formData.parallelNumber}
+                          onChange={(e) => {
+                            const newNum = Math.max(1, Number(e.target.value) || 1);
+                            setFormData((prev) => ({
+                              ...prev,
+                              parallelNumber: newNum,
+                              name: generateStandardName(prev.grade, prev.departmentId, newNum),
+                            }));
+                          }}
+                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                        />
+                      </div>
 
-                  <div>
-                    <label
-                      htmlFor="admin-class-walas"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Wali Kelas
-                    </label>
-                    <select
-                      id="admin-class-walas"
-                      name="homeroomTeacherId"
-                      value={formData.homeroomTeacherId}
-                      onChange={(e) => setFormData({ ...formData, homeroomTeacherId: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
-                    >
-                      <option value="">-- Pilih Wali Kelas (Opsional) --</option>
-                      {teachers.map((t) => {
-                        const assignedClass = classes.find(
-                          (c) =>
-                            c.homeroomTeacherId?._id === t._id &&
-                            (!editingClass || c._id !== editingClass._id)
-                        );
-                        const isAssignedToOther = Boolean(assignedClass);
+                      <div>
+                        <label
+                          htmlFor="admin-class-walas"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          Wali Kelas
+                        </label>
+                        <select
+                          id="admin-class-walas"
+                          name="homeroomTeacherId"
+                          value={formData.homeroomTeacherId}
+                          onChange={(e) => setFormData({ ...formData, homeroomTeacherId: e.target.value })}
+                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                        >
+                          <option value="">-- Tidak Ada Wali Kelas --</option>
+                          {teachers.map((t) => {
+                            const assignedClass = activeWalasByTeacherId.get(t._id);
+                            const isAssignedToOther = Boolean(
+                              assignedClass && assignedClass._id !== editingClass._id
+                            );
 
-                        return (
-                          <option key={t._id} value={t._id} disabled={isAssignedToOther}>
-                            {t.name}{t.degree ? `, ${t.degree}` : ""}{t.kodeGuru ? ` (${t.kodeGuru})` : ""}{t.nip ? ` — NIP ${t.nip}` : ""}
-                            {isAssignedToOther ? ` (Sudah Walas ${assignedClass?.name})` : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
+                            return (
+                              <option key={t._id} value={t._id} disabled={isAssignedToOther}>
+                                {t.name}{t.degree ? `, ${t.degree}` : ""}{t.kodeGuru ? ` (${t.kodeGuru})` : ""}{t.nip ? ` — NIP ${t.nip}` : ""}
+                                {isAssignedToOther ? ` (Sudah Walas ${assignedClass?.name})` : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label
+                        htmlFor="admin-class-bulk-count"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Jumlah Rombel
+                      </label>
+                      <input
+                        id="admin-class-bulk-count"
+                        name="rombelCount"
+                        type="number"
+                        min={MIN_BULK_ROMBEL_COUNT}
+                        max={MAX_BULK_ROMBEL_COUNT}
+                        required
+                        value={bulkRombelCount || ""}
+                        onChange={(e) => handleBulkCountChange(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Masukkan jumlah rombel yang akan dibuat ({MIN_BULK_ROMBEL_COUNT}–{MAX_BULK_ROMBEL_COUNT}).
+                      </p>
+                    </div>
+                  )}
 
                   <div>
                     <label
@@ -1200,36 +1381,95 @@ export default function AdminClassesPage() {
                       id="admin-class-capacity"
                       name="maxCapacity"
                       type="number"
-                      min={10}
-                      max={50}
+                      min={MIN_ROMBEL_CAPACITY}
+                      max={MAX_ROMBEL_CAPACITY}
+                      required
                       value={formData.maxCapacity}
                       onChange={(e) => setFormData({ ...formData, maxCapacity: Number(e.target.value) })}
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                     />
+                    {!editingClass && (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Berlaku untuk masing-masing rombel yang dibuat.
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 {/* Right Column: Auto-Generated Class Name Preview & Panduan */}
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
-                      Pratinjau Nama Kelas (Otomatis)
-                    </p>
-                    <div
-                      aria-live="polite"
-                      className="rounded-lg border border-blue-200 bg-white px-3.5 py-2.5 font-mono text-base font-extrabold text-blue-700"
-                    >
-                      {generateStandardName(
-                        formData.grade,
-                        formData.departmentId,
-                        formData.parallelNumber
+                  {editingClass ? (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                        Pratinjau Nama Kelas (Otomatis)
+                      </p>
+                      <div
+                        aria-live="polite"
+                        className="rounded-lg border border-blue-200 bg-white px-3.5 py-2.5 font-mono text-base font-extrabold text-blue-700"
+                      >
+                        {generateStandardName(
+                          formData.grade,
+                          formData.departmentId,
+                          formData.parallelNumber
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Nama kelas dihasilkan otomatis berdasarkan Tingkat,
+                        Jurusan, dan Rombel yang dipilih.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-3" aria-live="polite">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                          Pratinjau Rombel yang Akan Dibuat
+                        </p>
+                        {generatedBulkRombels.length > 0 ? (
+                          <ul className="mt-2 space-y-1.5">
+                            {generatedBulkRombels.map((slot) => (
+                              <li
+                                key={slot.parallelNumber}
+                                className="flex items-center justify-between rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs"
+                              >
+                                <span className="font-mono font-bold text-blue-700">{slot.name}</span>
+                                <span className="text-slate-500">Kapasitas {formData.maxCapacity || 36}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-2 text-xs text-rose-600">
+                            Pilih jurusan dan masukkan jumlah rombel yang valid ({MIN_BULK_ROMBEL_COUNT}–{MAX_BULK_ROMBEL_COUNT}).
+                          </p>
+                        )}
+                      </div>
+
+                      {generatedBulkRombels.length > 0 && (
+                        <div className="border-t border-blue-200/80 pt-2.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                            Penugasan Wali Kelas
+                          </p>
+                          <ul className="mt-1.5 space-y-1 text-xs text-slate-700">
+                            {generatedBulkRombels.map((slot) => {
+                              const assignedId = bulkWalasByParallel[slot.parallelNumber] || "";
+                              const assignedTeacher = assignedId
+                                ? teachers.find((t) => t._id === assignedId)
+                                : null;
+                              return (
+                                <li key={slot.parallelNumber} className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-semibold text-slate-800">{slot.name}</span>
+                                  <span className={assignedTeacher ? "font-medium text-emerald-700 truncate" : "text-slate-400 italic"}>
+                                    {assignedTeacher
+                                      ? `${assignedTeacher.name}${assignedTeacher.degree ? `, ${assignedTeacher.degree}` : ""}`
+                                      : "Tidak ditugaskan"}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500">
-                      Nama kelas dihasilkan otomatis berdasarkan Tingkat,
-                      Jurusan, dan Rombel yang dipilih.
-                    </p>
-                  </div>
+                  )}
 
                   <div className="rounded-xl border border-blue-100 bg-blue-50/80 p-4 text-xs text-blue-900">
                     <div className="flex items-center gap-2 font-bold text-blue-800 mb-2">
@@ -1239,14 +1479,95 @@ export default function AdminClassesPage() {
                     <p className="leading-relaxed">
                       Format standar SMK diterapkan secara otomatis:
                       <br />
-                      <strong className="font-semibold text-blue-950">[Angka Romawi] [Jurusan] [Nomor Urut]</strong>
+                      <strong className="font-semibold text-blue-950">[Angka Romawi] [Kode Jurusan] [Nomor Urut]</strong>
                     </p>
                     <div className="mt-3 rounded-md bg-white p-2.5 font-mono text-[11px] border border-blue-200 text-blue-800">
-                      Contoh: XII PPLG 2, X TJKT 1, XI DKV 3
+                      Contoh: X PPLG 1, X PPLG 2, XI TJKT 1, XII DKV 3
                     </div>
                   </div>
                 </div>
               </div>
+
+              {/* Dynamic Per-Rombel Wali Kelas Selectors for Bulk Creation */}
+              {!editingClass && generatedBulkRombels.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        Wali Kelas per Rombel (Opsional)
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Satu guru hanya dapat menjadi Wali Kelas untuk satu rombel aktif secara global.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                      {generatedBulkRombels.length} Rombel
+                    </span>
+                  </div>
+
+                  {teachers.every((t) => activeWalasByTeacherId.has(t._id)) && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      Semua guru aktif saat ini sudah menjadi Wali Kelas di rombel lain. Rombel tetap dapat dibuat tanpa Wali Kelas.
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {generatedBulkRombels.map((slot) => {
+                      const currentTeacherId = bulkWalasByParallel[slot.parallelNumber] || "";
+                      const selectedInOtherSlots = new Set(
+                        Object.entries(bulkWalasByParallel)
+                          .filter(
+                            ([pKey, val]) =>
+                              Number(pKey) !== slot.parallelNumber && Boolean(val)
+                          )
+                          .map(([, val]) => val)
+                      );
+
+                      const availableTeachers = teachers.filter((t) => {
+                        if (t._id === currentTeacherId) return true;
+                        if (activeWalasByTeacherId.has(t._id)) return false;
+                        if (selectedInOtherSlots.has(t._id)) return false;
+                        return true;
+                      });
+
+                      return (
+                        <div key={slot.parallelNumber} className="rounded-lg border border-slate-200 bg-white p-3">
+                          <label
+                            htmlFor={`admin-bulk-walas-${slot.parallelNumber}`}
+                            className="block text-xs font-bold text-slate-800 mb-1.5"
+                          >
+                            {slot.name}
+                          </label>
+                          <select
+                            id={`admin-bulk-walas-${slot.parallelNumber}`}
+                            value={currentTeacherId}
+                            onChange={(e) => {
+                              const newTeacherId = e.target.value;
+                              setBulkWalasByParallel((prev) => {
+                                const next = { ...prev };
+                                if (newTeacherId) {
+                                  next[slot.parallelNumber] = newTeacherId;
+                                } else {
+                                  delete next[slot.parallelNumber];
+                                }
+                                return next;
+                              });
+                            }}
+                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                          >
+                            <option value="">-- Tidak Ada Wali Kelas --</option>
+                            {availableTeachers.map((t) => (
+                              <option key={t._id} value={t._id}>
+                                {t.name}{t.degree ? `, ${t.degree}` : ""}{t.kodeGuru ? ` (${t.kodeGuru})` : ""}{t.nip ? ` — NIP ${t.nip}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">

@@ -24,7 +24,7 @@ interface UserItem {
   mustChangePassword?: boolean;
   accountStatus?: "Aktif" | "Belum Diaktivasi" | "Non-Aktif";
   accountStatusCode?: "active" | "unactivated" | "inactive";
-  role: "admin" | "guru" | "kurikulum" | "kepsek" | "siswa";
+  role: "guru" | "siswa";
   nip?: string;
   nisn?: string;
   phone?: string;
@@ -51,7 +51,7 @@ function getDisplayAccountStatus(
     return "Non-Aktif";
   }
   if (
-    (u.role === "guru" || u.role === "kurikulum") &&
+    u.role === "guru" &&
     (u.isActivated === false || u.mustChangePassword === true)
   ) {
     return "Belum Diaktivasi";
@@ -65,9 +65,6 @@ export default function AdminUsersPage() {
     all: 0,
     guru: 0,
     siswa: 0,
-    kurikulum: 0,
-    kepsek: 0,
-    admin: 0,
   });
   const [loading, setLoading] = useState(true);
 
@@ -92,7 +89,7 @@ export default function AdminUsersPage() {
     email: "",
     loginUsername: "",
     password: "",
-    role: "guru" as "admin" | "guru" | "kurikulum" | "kepsek" | "siswa",
+    role: "guru" as "guru" | "siswa",
     nip: "",
     nisn: "",
     phone: "",
@@ -297,7 +294,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Manajemen Pengguna</h1>
           <p className="text-sm text-slate-500">
-            Kelola akun pengguna, status aktivasi, dan penetapan role sistem LMS.
+            Kelola akun pengguna Guru dan Siswa serta status aktivasi sistem LMS.
           </p>
         </div>
         <Button
@@ -334,9 +331,6 @@ export default function AdminUsersPage() {
           { key: "all", label: "Semua", count: counts.all },
           { key: "guru", label: "Guru", count: counts.guru },
           { key: "siswa", label: "Siswa", count: counts.siswa },
-          { key: "kurikulum", label: "Kurikulum", count: counts.kurikulum },
-          { key: "kepsek", label: "Kepsek", count: counts.kepsek },
-          { key: "admin", label: "Admin", count: counts.admin },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -417,7 +411,7 @@ export default function AdminUsersPage() {
                   <td className="py-4 px-6">
                     <div className="font-mono text-xs font-semibold text-slate-900">{u.email || "-"}</div>
                     <div className="text-[11px] text-slate-500 font-medium">{u.name}</div>
-                    {(u.role === "guru" || u.role === "kurikulum") && (
+                    {u.role === "guru" && (
                       <div className="mt-0.5 text-[11px] font-mono text-blue-600">
                         Username: {u.loginUsername || "-"}
                       </div>
@@ -673,24 +667,18 @@ export default function AdminUsersPage() {
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        role: e.target.value as "admin" | "guru" | "kurikulum" | "kepsek" | "siswa",
+                        role: e.target.value as "guru" | "siswa",
                       })
                     }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
                   >
                     <option value="guru">Guru</option>
                     <option value="siswa">Siswa</option>
-                    <option value="kurikulum">Kurikulum</option>
-                    <option value="kepsek">Kepala Sekolah</option>
-                    <option value="admin">Admin</option>
                   </select>
                 </div>
               </div>
 
-              {(formData.role === "admin" ||
-                formData.role === "guru" ||
-                formData.role === "kurikulum" ||
-                formData.role === "kepsek") && (
+              {formData.role === "guru" && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     NIP (Nomor Induk Pegawai)
@@ -705,7 +693,7 @@ export default function AdminUsersPage() {
                 </div>
               )}
 
-              {(formData.role === "guru" || formData.role === "kurikulum") && (
+              {formData.role === "guru" && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-semibold text-slate-700">

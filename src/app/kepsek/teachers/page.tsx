@@ -1,282 +1,200 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import {
-  Search,
-  Users,
-  BookOpen,
-  FileText,
-  HelpCircle,
-  ExternalLink,
-  ChevronDown,
-  ChevronUp,
-  GraduationCap,
-  Calendar,
-} from "lucide-react";
-import {
-  Badge,
-  Spinner,
-  WorkspaceHeader,
-} from "@/components/ui";
+import { Search, Users, AlertCircle, ShieldCheck } from "lucide-react";
+import { Badge, Spinner, WorkspaceHeader } from "@/components/ui";
 
-interface TeacherActivity {
-  _id: string;
-  title: string;
-  activityType: "tugas" | "kuis";
-  className: string;
-  classId: string;
-  dueDate?: string;
-  createdAt: string;
-}
-
-interface TeacherMonitorItem {
+interface TeacherDirectoryItem {
   _id: string;
   name: string;
   nip: string;
+  kodeGuru: string | null;
   email: string;
   subjects: string[];
+  rombels: string[];
+  homeroomClass: {
+    _id: string;
+    name: string;
+    grade: string;
+    academicYear: string;
+  } | null;
   classes: Array<{
     _id: string;
     name: string;
     rombelName: string;
   }>;
-  activities: TeacherActivity[];
   isActive: boolean;
+  accountStatus: "Aktif" | "Belum Diaktivasi" | "Non-Aktif";
+  accountStatusCode: "active" | "unactivated" | "inactive";
 }
 
 export default function KepsekTeachersPage() {
-  const [teachers, setTeachers] = useState<TeacherMonitorItem[]>([]);
+  const [teachers, setTeachers] = useState<TeacherDirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [expandedTeacherId, setExpandedTeacherId] = useState<string | null>(null);
-
-  const fetchTeachers = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/kepsek/teachers?search=${encodeURIComponent(search)}`);
-      const json = await res.json();
-      if (json.success) {
-        setTeachers(json.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat monitoring guru:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
-    fetchTeachers();
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const res = await fetch(
+          `/api/kepsek/teachers?search=${encodeURIComponent(search)}`
+        );
+        const json = await res.json();
+        if (cancelled) return;
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || "Gagal memuat direktori guru.");
+        }
+        setTeachers(json.data || []);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Gagal memuat direktori guru."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [search]);
 
   return (
     <div className="space-y-6">
       <WorkspaceHeader
         eyebrow="Kepala Sekolah"
-        title="Monitor Kinerja Guru"
-        description="Pantau beban mengajar serta detail penugasan dan kuis yang diterbitkan oleh masing-masing guru."
+        title="Direktori Guru"
+        description="Daftar guru aktif, mata pelajaran yang diampu, penugasan rombel/wali kelas, dan status akun secara read-only."
       />
 
       {/* Search Input */}
-      <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-        <Search className="size-4 text-slate-400 ml-2" />
+      <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xs">
+        <Search className="ml-2 size-4 text-[var(--muted)]" />
         <input
           type="text"
-          placeholder="Cari guru berdasarkan nama atau NIP..."
+          placeholder="Cari guru berdasarkan nama, NIP, atau email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none"
+          className="flex-1 bg-transparent text-xs placeholder-[var(--muted)] focus:outline-none"
         />
       </div>
 
-      {/* Teachers List / Table */}
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          <AlertCircle className="size-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {loading ? (
-        <div className="flex min-h-[300px] items-center justify-center">
+        <div className="flex min-h-[280px] items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
           <Spinner size="lg" />
         </div>
       ) : teachers.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center text-slate-500 shadow-xs">
-          <Users className="mx-auto size-10 text-slate-300 mb-2" />
-          <p className="text-sm font-bold text-slate-700">Tidak ada data guru yang ditemukan.</p>
+        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-12 text-center text-[var(--muted)]">
+          <Users className="mx-auto mb-2 size-10 opacity-40" />
+          <p className="text-sm font-bold">
+            Tidak ada data guru yang ditemukan.
+          </p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {teachers.map((teacher) => {
-            const isExpanded = expandedTeacherId === teacher._id;
-            const tugasCount = teacher.activities.filter((a) => a.activityType === "tugas").length;
-            const kuisCount = teacher.activities.filter((a) => a.activityType === "kuis").length;
-
-            return (
-              <div
-                key={teacher._id}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:border-slate-300"
-              >
-                {/* Teacher Row Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-5 gap-4">
-                  <div className="flex items-start gap-3.5">
-                    <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 font-extrabold text-sm">
-                      {teacher.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-slate-900">{teacher.name}</h3>
-                        <Badge variant={teacher.isActive ? "green" : "gray"}>
-                          {teacher.isActive ? "Aktif" : "Non-aktif"}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        NIP: {teacher.nip} &bull; {teacher.email}
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] bg-[var(--background)] text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                <tr>
+                  <th className="px-5 py-3">Nama Guru &amp; NIP</th>
+                  <th className="px-5 py-3">Email</th>
+                  <th className="px-5 py-3">Mata Pelajaran</th>
+                  <th className="px-5 py-3">Rombel / Kelas</th>
+                  <th className="px-5 py-3">Wali Kelas</th>
+                  <th className="px-5 py-3">Status Akun</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {teachers.map((teacher) => (
+                  <tr key={teacher._id} className="hover:bg-[var(--background)]/50">
+                    <td className="px-5 py-3.5">
+                      <p className="font-bold">{teacher.name}</p>
+                      <p className="text-[11px] text-[var(--muted)]">
+                        NIP: {teacher.nip}
+                        {teacher.kodeGuru ? ` • Kode: ${teacher.kodeGuru}` : ""}
                       </p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {teacher.subjects.map((sub, sIdx) => (
-                          <span
-                            key={sIdx}
-                            className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                          >
-                            {sub}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Summary Badges & Toggle */}
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
-                        {teacher.classes.length} Kelas
-                      </span>
-                      <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
-                        {tugasCount} Tugas
-                      </span>
-                      <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">
-                        {kuisCount} Kuis
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setExpandedTeacherId(isExpanded ? null : teacher._id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 transition"
-                    >
-                      <span>{isExpanded ? "Tutup" : "Lihat Aktivitas"}</span>
-                      {isExpanded ? (
-                        <ChevronUp className="size-3.5" />
-                      ) : (
-                        <ChevronDown className="size-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Expanded Activities List */}
-                {isExpanded && (
-                  <div className="border-t border-slate-100 bg-slate-50/50 p-5 space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Daftar Tugas & Ulangan Harian ({teacher.activities.length})
-                    </h4>
-
-                    {teacher.activities.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-slate-400">
-                        Guru ini belum membuat tugas atau kuis.
-                      </p>
-                    ) : (
-                      <div className="grid gap-2.5">
-                        {teacher.activities.map((act) => {
-                          const isQuiz = act.activityType === "kuis";
-                          // Detail button routes directly to the shared Guru assignment/quiz detail page
-                          const detailUrl = isQuiz
-                            ? `/guru/quizzes/${act._id}`
-                            : `/guru/assignments/${act._id}`;
-
-                          return (
-                            <div
-                              key={act._id}
-                              className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl p-3.5 border transition shadow-xs ${
-                                isQuiz
-                                  ? "bg-[#2563eb] text-white border-blue-600 hover:bg-[#1d4ed8]"
-                                  : "bg-white text-slate-900 border-slate-200 hover:border-slate-300"
-                              }`}
+                    </td>
+                    <td className="px-5 py-3.5 text-[var(--muted)]">
+                      {teacher.email || "-"}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {teacher.subjects.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {teacher.subjects.map((sub) => (
+                            <span
+                              key={sub}
+                              className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
                             >
-                              <div className="flex items-start gap-3">
-                                <div
-                                  className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${
-                                    isQuiz ? "bg-white/20 text-white" : "bg-blue-50 text-blue-600"
-                                  }`}
-                                >
-                                  {isQuiz ? (
-                                    <HelpCircle className="size-4" />
-                                  ) : (
-                                    <FileText className="size-4" />
-                                  )}
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <span
-                                      className={`rounded px-1.5 py-0.2 text-[9px] font-extrabold uppercase ${
-                                        isQuiz ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
-                                      }`}
-                                    >
-                                      {isQuiz ? "Ulangan Harian" : "Tugas"}
-                                    </span>
-                                    <span
-                                      className={`text-[11px] ${
-                                        isQuiz ? "text-blue-100" : "text-slate-400"
-                                      }`}
-                                    >
-                                      Kelas: {act.className}
-                                    </span>
-                                  </div>
-                                  <p
-                                    className={`mt-1 text-xs font-bold leading-snug ${
-                                      isQuiz ? "text-white" : "text-slate-900"
-                                    }`}
-                                  >
-                                    {act.title}
-                                  </p>
-                                  {act.dueDate && (
-                                    <p
-                                      className={`mt-1 text-[11px] flex items-center gap-1 ${
-                                        isQuiz ? "text-blue-100" : "text-slate-400"
-                                      }`}
-                                    >
-                                      <Calendar className="size-3" />
-                                      Deadline:{" "}
-                                      {new Date(act.dueDate).toLocaleDateString("id-ID", {
-                                        day: "numeric",
-                                        month: "short",
-                                        year: "numeric",
-                                      })}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Detail Button: Opens relevant assignment or quiz detail instead of teacher profile */}
-                              <div className="shrink-0 flex justify-end">
-                                <Link
-                                  href={detailUrl}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition shadow-xs ${
-                                    isQuiz
-                                      ? "bg-white text-blue-700 hover:bg-blue-50"
-                                      : "bg-blue-600 text-white hover:bg-blue-700"
-                                  }`}
-                                >
-                                  <span>Detail</span>
-                                  <ExternalLink className="size-3" />
-                                </Link>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                              {sub}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[var(--muted)]">-</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {teacher.rombels.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {teacher.rombels.map((r) => (
+                            <span
+                              key={r}
+                              className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                            >
+                              {r}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[var(--muted)]">
+                          {teacher.classes.length > 0
+                            ? `${teacher.classes.length} kelas mapel`
+                            : "-"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {teacher.homeroomClass ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <ShieldCheck className="size-3" />
+                          {teacher.homeroomClass.name}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--muted)]">-</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <Badge
+                        variant={
+                          teacher.accountStatusCode === "active"
+                            ? "green"
+                            : teacher.accountStatusCode === "unactivated"
+                              ? "orange"
+                              : "gray"
+                        }
+                      >
+                        {teacher.accountStatus}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

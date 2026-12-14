@@ -1,5 +1,10 @@
 import * as XLSX from "xlsx";
 import { formatTeacherWithKode, KODE_GURU_REGEX } from "@/lib/kode-guru";
+import {
+  parseApplicableGrades,
+  type ApplicableGrade,
+  type SubjectCategory,
+} from "@/lib/subject-classification";
 
 export const MAX_SUBJECTS_PER_TEACHER = 2;
 
@@ -7,6 +12,7 @@ export const SUBJECT_IMPORT_HEADERS = [
   "Kode",
   "Nama Mata Pelajaran",
   "Kategori / Kode Jurusan",
+  "Jenjang",
   "Guru Pengampu",
 ] as const;
 
@@ -17,6 +23,7 @@ export type SubjectImportRawRow = {
   kode?: string;
   nama?: string;
   kategoriJurusan?: string;
+  jenjang?: string;
   guruPengampu?: string;
 };
 
@@ -57,16 +64,22 @@ export type ValidatedSubjectImportRow = {
   kode: string;
   nama: string;
   kategoriJurusan: string;
+  jenjang: string;
   guruPengampu: string;
-  category: "Umum" | "Kejuruan" | null;
+  category: SubjectCategory | null;
   departmentId: string | null;
   departmentCode: string | null;
+  departmentName: string | null;
+  applicableGrades: ApplicableGrade[];
   resolvedTeachers: ResolvedTeacherSummary[];
   isValid: boolean;
   status: "VALID" | "ERROR";
   errors: string[];
   fieldErrors: Partial<
-    Record<"kode" | "nama" | "kategoriJurusan" | "guruPengampu", string>
+    Record<
+      "kode" | "nama" | "kategoriJurusan" | "jenjang" | "guruPengampu",
+      string
+    >
   >;
 };
 
@@ -108,8 +121,8 @@ function setTextColumns(
 
 /**
  * Builds the official downloadable Excel template for Import Mata Pelajaran.
- * Includes the main 4-column table (A-D), an empty spacer column (E), and
- * the optional 1-column "Kode Jurusan" reference table (F).
+ * Includes the main 5-column table (A-E), an empty spacer column (F), and
+ * the optional 1-column "Kode Jurusan" reference table (G).
  */
 export function buildSubjectImportTemplateWorkbook(params: {
   departments: Array<{ code: string }>;
@@ -118,34 +131,48 @@ export function buildSubjectImportTemplateWorkbook(params: {
     .map((d) => String(d.code || "").trim().toUpperCase())
     .filter(Boolean);
 
-  const sampleDept = deptCodes[0] || "PPLG";
-  const refList = deptCodes.length > 0 ? deptCodes : ["PPLG", "AKL", "DKV"];
+  const sampleDept = deptCodes.includes("PPLG")
+    ? "PPLG"
+    : deptCodes[0] || "PPLG";
+  const refList =
+    deptCodes.length > 0
+      ? deptCodes
+      : ["PPLG", "MPLB", "TJKT", "AKL", "DKV"];
 
   const mainRows: string[][] = [
     [...SUBJECT_IMPORT_HEADERS],
-    ["MTK", "Matematika", "Umum", "88,91,04"],
-    ["BIN", "Bahasa Inggris", "Umum", "67,22"],
-    ["BD", "Basis Data", sampleDept, "88"],
-    ["PW", "Pemrograman Web", sampleDept, "22,67"],
+    ["MTK", "Matematika", "Umum", "10,11,12", "88,91"],
+    ["BING", "Bahasa Inggris", "Umum", "10,11,12", "04,67"],
+    ["JPN", "Bahasa Jepang", sampleDept, "11,12", "22"],
+    ["KIK", "KIK", sampleDept, "12", "88,04"],
   ];
 
   const totalRows = Math.max(mainRows.length, refList.length + 1);
   const combinedAoa: string[][] = [];
 
   for (let r = 0; r < totalRows; r++) {
-    const main = mainRows[r] || ["", "", "", ""];
+    const main = mainRows[r] || ["", "", "", "", ""];
     const refCell =
       r === 0 ? SUBJECT_REF_JURUSAN_HEADER : refList[r - 1] || "";
-    combinedAoa.push([main[0], main[1], main[2], main[3], "", refCell]);
+    combinedAoa.push([
+      main[0],
+      main[1],
+      main[2],
+      main[3],
+      main[4],
+      "",
+      refCell,
+    ]);
   }
 
   const wsMain = XLSX.utils.aoa_to_sheet(combinedAoa);
-  // Format Kode (0), Kategori / Kode Jurusan (2), Guru Pengampu (3), Kode Jurusan ref (5) as Text
-  setTextColumns(wsMain, totalRows - 1, [0, 2, 3, 5]);
+  // Format Kode (0), Kategori / Kode Jurusan (2), Jenjang (3), Guru Pengampu (4), Kode Jurusan ref (6) as Text
+  setTextColumns(wsMain, totalRows - 1, [0, 2, 3, 4, 6]);
   wsMain["!cols"] = [
     { wch: 14 },
     { wch: 28 },
     { wch: 26 },
+    { wch: 16 },
     { wch: 24 },
     { wch: 4 },
     { wch: 18 },
@@ -158,7 +185,7 @@ export function buildSubjectImportTemplateWorkbook(params: {
     [
       "Kode",
       "Wajib",
-      "Kode unik mata pelajaran (huruf kapital, contoh: MTK, BIN, BD, PW). Tidak boleh duplikat di file atau sudah terdaftar.",
+      "Kode unik mata pelajaran (huruf kapital, contoh: MTK, BING, JPN, KIK). Tidak boleh duplikat di file atau sudah terdaftar.",
     ],
     [
       "Nama Mata Pelajaran",
@@ -168,7 +195,12 @@ export function buildSubjectImportTemplateWorkbook(params: {
     [
       "Kategori / Kode Jurusan",
       "Wajib",
-      "Isi 'Umum' untuk mapel umum, atau isi Kode Jurusan yang terdaftar di Learnix (contoh: PPLG, AKL, DKV). JANGAN isi nama panjang jurusan.",
+      "Isi 'Umum' (berlaku otomatis untuk seluruh jurusan) atau isi Kode Jurusan yang terdaftar di Learnix (contoh: PPLG, MPLB, TJKT, AKL, DKV) untuk kategori Khusus Jurusan. JANGAN isi nama panjang jurusan.",
+    ],
+    [
+      "Jenjang",
+      "Wajib",
+      "Tingkat kelas yang berlaku: 10, 11, dan/atau 12 dipisahkan tanda koma (contoh: 10,11,12 atau 11,12 atau 12). Format kolom sebagai Teks.",
     ],
     [
       "Guru Pengampu",
@@ -176,9 +208,9 @@ export function buildSubjectImportTemplateWorkbook(params: {
       "Satu atau lebih Kode Guru 2 digit dipisahkan tanda koma (contoh: 88 atau 88,91,04). Format kolom sebagai Teks agar angka 0 di depan (misal 04) tetap terjaga. Setiap guru maksimal mengampu 2 mapel.",
     ],
     [
-      "Kode Jurusan (Kolom F)",
+      "Kode Jurusan (Kolom G)",
       "Opsional",
-      "Tabel referensi opsional berisi daftar Kode Jurusan (1 kolom saja). Tidak digunakan untuk mendaftarkan jurusan baru dan tetap divalidasi terhadap database jurusan.",
+      "Tabel referensi opsional berisi daftar Kode Jurusan (1 kolom saja, tanpa 'Umum' maupun nama jurusan). Tetap divalidasi terhadap database jurusan.",
     ],
   ];
 
@@ -224,6 +256,7 @@ export function validateSubjectImportData(params: {
     const kode = String(raw.kode || "").trim().toUpperCase();
     const nama = String(raw.nama || "").trim().replace(/\s+/g, " ");
     const kategoriJurusan = String(raw.kategoriJurusan || "").trim();
+    const jenjang = String(raw.jenjang || "").trim();
     const guruPengampu = String(raw.guruPengampu || "").trim();
 
     const errors: string[] = [];
@@ -255,9 +288,10 @@ export function validateSubjectImportData(params: {
     }
 
     // 3. Validate Kategori / Kode Jurusan
-    let category: "Umum" | "Kejuruan" | null = null;
+    let category: SubjectCategory | null = null;
     let departmentId: string | null = null;
     let departmentCode: string | null = null;
+    let departmentName: string | null = null;
 
     if (!kategoriJurusan) {
       errors.push("Kategori / Kode Jurusan wajib diisi.");
@@ -271,13 +305,22 @@ export function validateSubjectImportData(params: {
         errors.push(`Kode Jurusan ${kategoriJurusan} tidak ditemukan.`);
         fieldErrors.kategoriJurusan = "Kode Jurusan tidak ditemukan";
       } else {
-        category = "Kejuruan";
+        category = "Khusus Jurusan";
         departmentId = dept.id;
         departmentCode = dept.code;
+        departmentName = dept.name;
       }
     }
 
-    // 4. Validate Guru Pengampu (comma-separated 2-digit Kode Guru)
+    // 4. Validate Jenjang (10, 11, and/or 12)
+    const gradeCheck = parseApplicableGrades(jenjang);
+    const applicableGrades = gradeCheck.grades;
+    if (gradeCheck.error) {
+      errors.push(gradeCheck.error);
+      fieldErrors.jenjang = gradeCheck.fieldError || "Jenjang tidak valid";
+    }
+
+    // 5. Validate Guru Pengampu (comma-separated 2-digit Kode Guru)
     const resolvedTeachers: ResolvedTeacherSummary[] = [];
     if (!guruPengampu) {
       errors.push("Guru Pengampu wajib diisi minimal 1 Kode Guru.");
@@ -367,10 +410,13 @@ export function validateSubjectImportData(params: {
       kode,
       nama,
       kategoriJurusan,
+      jenjang,
       guruPengampu,
       category,
       departmentId,
       departmentCode,
+      departmentName,
+      applicableGrades,
       resolvedTeachers,
       isValid,
       status: isValid ? "VALID" : "ERROR",

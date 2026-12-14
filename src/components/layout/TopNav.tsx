@@ -84,7 +84,7 @@ export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) 
           >
             <Bell className="size-4.5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-red-500 ring-2 ring-white" />
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-red-500 ring-2 ring-[var(--surface)]" />
             )}
           </Link>
         ) : (
@@ -95,7 +95,7 @@ export function TopNav({ userName, roleLabel, role, onMenuClick }: TopNavProps) 
           >
             <Bell className="size-4.5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-red-500 ring-2 ring-white" />
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-red-500 ring-2 ring-[var(--surface)]" />
             )}
           </button>
         )}

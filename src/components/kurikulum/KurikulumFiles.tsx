@@ -78,7 +78,13 @@ function formatDateIndo(dateStr: string): string {
   }
 }
 
-export function KurikulumFiles() {
+export function KurikulumFiles({
+  apiEndpoint = "/api/kurikulum/files",
+  portalLabel = "Portal Kurikulum",
+}: {
+  apiEndpoint?: string;
+  portalLabel?: string;
+} = {}) {
   const [files, setFiles] = useState<AcademicFileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +98,7 @@ export function KurikulumFiles() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch("/api/kurikulum/files");
+      const res = await fetch(apiEndpoint);
       const json = await res.json();
 
       if (!res.ok || !json.success) {
@@ -110,7 +116,7 @@ export function KurikulumFiles() {
 
   useEffect(() => {
     fetchFiles();
-  }, []);
+  }, [apiEndpoint]);
 
   // Distinct classes for filter dropdown
   const distinctClasses = useMemo(() => {
@@ -162,7 +168,7 @@ export function KurikulumFiles() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            <span>Portal Kurikulum</span>
+            <span>{portalLabel}</span>
             <ChevronRight className="size-3 text-slate-400" />
             <span className="text-blue-600 font-bold">Berkas Akademik</span>
           </div>

@@ -242,17 +242,17 @@ export function WaliKelasClassGrades({
 
       {/* Selected Subject Info Notice */}
       {selectedSubject && (
-        <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-xs text-blue-900">
-          <Info className="mt-0.5 size-4 shrink-0 text-blue-600" />
+        <div className="notice-info flex items-start gap-3 rounded-2xl border p-4 text-xs">
+          <Info className="notice-icon mt-0.5 size-4 shrink-0" />
           <div className="space-y-0.5 leading-relaxed">
-            <p className="font-semibold">
+            <p className="notice-title font-semibold">
               Mata Pelajaran: {selectedSubject.subjectName}
               {selectedSubject.subjectCode
                 ? ` (${selectedSubject.subjectCode})`
                 : ""}{" "}
               • Pengampu: {selectedSubject.teacherName}
             </p>
-            <p className="text-blue-800/90">
+            <p className="notice-text">
               {data.gradingPolicy.sourceDescription}{" "}
               {data.gradingPolicy.calculationNote}
             </p>
@@ -264,14 +264,14 @@ export function WaliKelasClassGrades({
       {error && !loading && (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="notice-danger flex items-start gap-3 rounded-2xl border p-4 text-sm"
         >
-          <AlertCircle className="mt-0.5 size-5 shrink-0 text-rose-600" />
+          <AlertCircle className="notice-icon mt-0.5 size-5 shrink-0" />
           <div className="flex-1">
-            <h2 className="font-semibold text-rose-900">
+            <h2 className="notice-title font-semibold">
               Data nilai kelas tidak dapat dimuat
             </h2>
-            <p className="mt-0.5 text-xs text-rose-700">{error}</p>
+            <p className="notice-text mt-0.5 text-xs">{error}</p>
           </div>
           <button
             type="button"

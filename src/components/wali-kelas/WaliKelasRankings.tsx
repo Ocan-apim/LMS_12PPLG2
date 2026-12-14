@@ -106,7 +106,7 @@ export function WaliKelasRankings({
       />
 
       {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="notice-danger rounded-2xl border px-4 py-3 text-sm">
           {error}
         </div>
       )}

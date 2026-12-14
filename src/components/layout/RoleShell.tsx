@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { AccountActivationModal } from "@/components/auth/AccountActivationModal";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopNav } from "@/components/layout/TopNav";
+import { ResponsiveTableLabels } from "@/components/layout/ResponsiveTableLabels";
 import { QuizLockProvider, useQuizLock } from "@/components/quiz/QuizLockContext";
 import { useWorkspaceReady } from "@/components/workspace/WorkspaceTransitionProvider";
 import type { Workspace } from "@/lib/navigation";
@@ -141,7 +142,8 @@ function RoleShellInner({
             />
           </div>
         )}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col justify-between">
+        <main className="flex min-w-0 flex-1 flex-col justify-between overflow-y-auto p-4 md:p-6">
+          <ResponsiveTableLabels />
           <div
             className={`mx-auto w-full ${
               examFocusMode ? "max-w-6xl" : "max-w-7xl"

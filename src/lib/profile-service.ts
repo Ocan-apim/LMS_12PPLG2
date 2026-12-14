@@ -50,11 +50,23 @@ const ALLOWED_FIELDS_BY_ROLE: Record<string, Set<string>> = {
     "newPassword",
     "confirmPassword",
   ]),
-  kurikulum: new Set(),
-  kepsek: new Set(),
+  kurikulum: new Set([
+    "email",
+    "currentPassword",
+    "password",
+    "newPassword",
+    "confirmPassword",
+  ]),
+  kepsek: new Set([
+    "email",
+    "currentPassword",
+    "password",
+    "newPassword",
+    "confirmPassword",
+  ]),
 };
 
-const READ_ONLY_ROLES = new Set(["kurikulum", "kepsek"]);
+const READ_ONLY_ROLES = new Set<string>();
 
 export async function handleGetProfile(req: Request, session: SessionUser) {
   try {
@@ -445,6 +457,7 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
 
     let hasChanges = false;
     let usernameChanged = false;
+    let emailChanged = false;
 
     // 4. Validate and update Email
     if (body.email !== undefined) {
@@ -491,6 +504,7 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
 
           user.email = normalizedEmail;
           hasChanges = true;
+          emailChanged = true;
         }
       }
     }
@@ -729,7 +743,7 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
       await user.save();
     }
 
-    if (usernameChanged) {
+    if (usernameChanged || emailChanged) {
       const updatedSession: SessionUser = {
         id: String(user._id),
         name: user.name,
@@ -738,6 +752,8 @@ export async function handleUpdateProfile(req: Request, session: SessionUser) {
         loginUsername: user.loginUsername,
         isActivated: user.isActivated !== false,
         mustChangePassword: Boolean(user.mustChangePassword),
+        nis: user.nis,
+        nisn: user.nisn,
         nip: user.nip,
       };
       const token = await createSessionToken(updatedSession);

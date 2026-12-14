@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { Button, Spinner } from "@/components/ui";
 import { KODE_GURU_REGEX } from "@/lib/kode-guru";
+import {
+  formatApplicableGradesLabel,
+  parseApplicableGrades,
+} from "@/lib/subject-classification";
 import type {
   SubjectImportValidationSummary,
   ValidatedRefJurusanRow,
@@ -44,6 +48,7 @@ function revalidateSubjectRowsClient(
     const kode = String(row.kode || "").trim().toUpperCase();
     const nama = String(row.nama || "").trim().replace(/\s+/g, " ");
     const kategoriJurusan = String(row.kategoriJurusan || "").trim();
+    const jenjang = String(row.jenjang || "").trim();
     const guruPengampu = String(row.guruPengampu || "").trim();
 
     if (!kode) {
@@ -65,6 +70,12 @@ function revalidateSubjectRowsClient(
     if (!kategoriJurusan) {
       errors.push("Kategori / Kode Jurusan wajib diisi.");
       fieldErrors.kategoriJurusan = "Wajib diisi";
+    }
+
+    const gradeCheck = parseApplicableGrades(jenjang);
+    if (gradeCheck.error) {
+      errors.push(gradeCheck.error);
+      fieldErrors.jenjang = gradeCheck.fieldError || "Jenjang tidak valid";
     }
 
     if (!guruPengampu) {
@@ -101,6 +112,7 @@ function revalidateSubjectRowsClient(
 
     return {
       ...row,
+      applicableGrades: gradeCheck.grades,
       errors,
       fieldErrors,
       isValid: errors.length === 0,
@@ -176,6 +188,7 @@ export default function AdminImportSubjectsPage() {
         kode: r.kode,
         nama: r.nama,
         kategoriJurusan: r.kategoriJurusan,
+        jenjang: r.jenjang,
         guruPengampu: r.guruPengampu,
       }));
       const payloadRefRows = refRowsToValidate
@@ -211,7 +224,7 @@ export default function AdminImportSubjectsPage() {
 
   function handleCellChange(
     rowNumber: number,
-    field: "kode" | "nama" | "kategoriJurusan" | "guruPengampu",
+    field: "kode" | "nama" | "kategoriJurusan" | "jenjang" | "guruPengampu",
     value: string
   ) {
     setValidation((prev) => {
@@ -365,6 +378,12 @@ export default function AdminImportSubjectsPage() {
         "kategori",
         "kategorijurusan"
       );
+      const jenjangIdx = findColIndex(
+        "jenjang",
+        "tingkat",
+        "kelas",
+        "applicablegrades"
+      );
       const guruIdx = findColIndex("gurupengampu", "kodeguru", "guru");
       // Optional 1-column reference table header ("Kode Jurusan")
       const refJurusanIdx = headerCells.findIndex(
@@ -372,6 +391,7 @@ export default function AdminImportSubjectsPage() {
           idx !== kodeIdx &&
           idx !== namaIdx &&
           idx !== kategoriIdx &&
+          idx !== jenjangIdx &&
           idx !== guruIdx &&
           (h === "kodejurusan" || h === "referensijurusan")
       );
@@ -380,10 +400,11 @@ export default function AdminImportSubjectsPage() {
         kodeIdx === -1 ||
         namaIdx === -1 ||
         kategoriIdx === -1 ||
+        jenjangIdx === -1 ||
         guruIdx === -1
       ) {
         setErrorMsg(
-          'Header kolom wajib tidak lengkap. Pastikan file memiliki kolom "Kode", "Nama Mata Pelajaran", "Kategori / Kode Jurusan", dan "Guru Pengampu".'
+          'Header kolom wajib tidak lengkap. Pastikan file memiliki kolom "Kode", "Nama Mata Pelajaran", "Kategori / Kode Jurusan", "Jenjang", dan "Guru Pengampu".'
         );
         return;
       }
@@ -401,14 +422,16 @@ export default function AdminImportSubjectsPage() {
         const kodeVal = getStr(kodeIdx);
         const namaVal = getStr(namaIdx);
         const katVal = getStr(kategoriIdx);
+        const jenjangVal = getStr(jenjangIdx);
         const guruVal = getStr(guruIdx);
 
-        if (kodeVal || namaVal || katVal || guruVal) {
+        if (kodeVal || namaVal || katVal || jenjangVal || guruVal) {
           parsedRows.push({
             rowNumber: i + 1,
             kode: kodeVal,
             nama: namaVal,
             kategoriJurusan: katVal,
+            jenjang: jenjangVal,
             guruPengampu: guruVal,
           });
         }
@@ -468,6 +491,7 @@ export default function AdminImportSubjectsPage() {
         kode: r.kode,
         nama: r.nama,
         kategoriJurusan: r.kategoriJurusan,
+        jenjang: r.jenjang,
         guruPengampu: r.guruPengampu,
       }));
       const payloadRefRows = validation.refJurusanRows
@@ -620,8 +644,8 @@ export default function AdminImportSubjectsPage() {
             </h2>
             <p className="mt-1 max-w-md text-xs text-slate-500">
               Gunakan template resmi agar kolom Kode, Nama Mata Pelajaran,
-              Kategori / Kode Jurusan, dan Guru Pengampu (Kode Guru) terbaca
-              dengan akurat.
+              Kategori / Kode Jurusan, Jenjang, dan Guru Pengampu (Kode Guru)
+              terbaca dengan akurat.
             </p>
             <label className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700">
               <Upload className="size-4" />
@@ -648,10 +672,18 @@ export default function AdminImportSubjectsPage() {
             <ul className="list-disc pl-5 space-y-1 text-blue-800">
               <li>
                 <strong>Kategori / Kode Jurusan:</strong> Gunakan{" "}
-                <code>Umum</code> untuk mapel umum, atau{" "}
-                <strong>Kode Jurusan</strong> terdaftar (misal{" "}
-                <code>PPLG</code>, <code>AKL</code>, <code>DKV</code>). Jangan
-                gunakan nama panjang jurusan.
+                <code>Umum</code> untuk mapel umum (berlaku otomatis untuk
+                seluruh jurusan), atau <strong>Kode Jurusan</strong> terdaftar
+                (misal <code>PPLG</code>, <code>MPLB</code>, <code>TJKT</code>,{" "}
+                <code>AKL</code>, <code>DKV</code>) untuk kategori{" "}
+                <strong>Khusus Jurusan</strong>. Jangan gunakan nama panjang
+                jurusan.
+              </li>
+              <li>
+                <strong>Jenjang:</strong> Isi tingkat kelas yang berlaku:{" "}
+                <code>10</code>, <code>11</code>, dan/atau <code>12</code>{" "}
+                dipisahkan tanda koma (misal <code>10,11,12</code>,{" "}
+                <code>11,12</code>, atau <code>12</code>).
               </li>
               <li>
                 <strong>Guru Pengampu:</strong> Masukkan satu atau lebih{" "}
@@ -802,7 +834,8 @@ export default function AdminImportSubjectsPage() {
                     <th className="px-4 py-3">Baris</th>
                     <th className="px-4 py-3">Kode</th>
                     <th className="px-4 py-3">Nama Mata Pelajaran</th>
-                    <th className="px-4 py-3">Kategori / Kode Jurusan</th>
+                    <th className="px-4 py-3">Kategori / Jurusan</th>
+                    <th className="px-4 py-3">Jenjang</th>
                     <th className="px-4 py-3">Guru Pengampu (Kode)</th>
                     <th className="px-4 py-3">Guru Terpetakan</th>
                     <th className="px-4 py-3">Keterangan</th>
@@ -952,6 +985,80 @@ export default function AdminImportSubjectsPage() {
                               : "border border-transparent bg-transparent text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
                           }`}
                         />
+                        {!r.fieldErrors.kategoriJurusan && r.category && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1 px-2">
+                            <span
+                              className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                r.category === "Umum"
+                                  ? "bg-slate-100 text-slate-700"
+                                  : "bg-purple-50 text-purple-700 border border-purple-200"
+                              }`}
+                            >
+                              {r.category}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {r.category === "Umum"
+                                ? "Semua Jurusan"
+                                : r.departmentCode || r.departmentName || "-"}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td
+                        className="px-3 py-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          value={r.jenjang}
+                          placeholder={
+                            r.fieldErrors.jenjang ? "10,11,12" : ""
+                          }
+                          title={r.fieldErrors.jenjang || undefined}
+                          onFocus={(e) => {
+                            editSnapshotRef.current = e.currentTarget.value;
+                          }}
+                          onChange={(e) =>
+                            handleCellChange(
+                              r.rowNumber,
+                              "jenjang",
+                              e.target.value
+                            )
+                          }
+                          onBlur={() => {
+                            if (needsServerValidation && validation) {
+                              void revalidateWithServer(
+                                validation.rows,
+                                validation.refJurusanRows
+                              );
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              handleCellChange(
+                                r.rowNumber,
+                                "jenjang",
+                                editSnapshotRef.current
+                              );
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`w-full min-w-[95px] rounded-md px-2 py-1 font-mono text-xs transition ${
+                            r.fieldErrors.jenjang
+                              ? "border border-rose-300 bg-rose-50/80 font-semibold text-rose-700 focus:outline-rose-500 placeholder-rose-400"
+                              : "border border-transparent bg-transparent text-slate-700 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                          }`}
+                        />
+                        {!r.fieldErrors.jenjang &&
+                          r.applicableGrades.length > 0 && (
+                            <div className="mt-1 px-2">
+                              <span className="inline-flex rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                                {formatApplicableGradesLabel(r.applicableGrades)}
+                              </span>
+                            </div>
+                          )}
                       </td>
                       <td
                         className="px-3 py-2.5"

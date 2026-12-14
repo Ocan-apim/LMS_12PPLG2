@@ -1,7 +1,9 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, CourseClass, Assignment, Quiz } from "@/models";
+import { User, CourseClass, Assignment, Quiz, ClassModel } from "@/models";
+import { resolveAccountStatus } from "@/lib/account-status";
 
 export async function GET(req: NextRequest) {
   const { session, error } = await requireRole(["kepsek", "admin", "kurikulum"]);
@@ -30,14 +32,34 @@ export async function GET(req: NextRequest) {
 
     const teacherIds = teachers.map((t) => t._id);
 
-    // Fetch classes taught by these teachers
-    const classes: any[] = await CourseClass.find({
-      teacherId: { $in: teacherIds },
-      isActive: true,
-    })
-      .populate("subjectId", "name code")
-      .populate("classRombelId", "name grade")
-      .lean();
+    // Fetch classes taught by these teachers and homeroom assignments
+    const [classes, homeroomClasses]: [any[], any[]] = await Promise.all([
+      CourseClass.find({
+        teacherId: { $in: teacherIds },
+        isActive: true,
+      })
+        .populate("subjectId", "name code")
+        .populate("classRombelId", "name grade")
+        .lean(),
+      ClassModel.find({
+        homeroomTeacherId: { $in: teacherIds },
+        isActive: true,
+      })
+        .select("_id name grade academicYear homeroomTeacherId")
+        .lean(),
+    ]);
+
+    const homeroomMap = new Map<string, any>();
+    for (const hc of homeroomClasses) {
+      if (hc.homeroomTeacherId) {
+        homeroomMap.set(String(hc.homeroomTeacherId), {
+          _id: String(hc._id),
+          name: hc.name,
+          grade: hc.grade,
+          academicYear: hc.academicYear,
+        });
+      }
+    }
 
     const classIds = classes.map((c) => c._id);
 
@@ -131,12 +153,22 @@ export async function GET(req: NextRequest) {
         if (c.subjectId?.name) subjects.add(c.subjectId.name);
       });
 
+      const rombels = new Set<string>();
+      taughtClasses.forEach((c: any) => {
+        if (c.classRombelId?.name) rombels.add(c.classRombelId.name);
+      });
+      const statusInfo = resolveAccountStatus(t);
+      const homeroomClass = homeroomMap.get(String(t._id)) || null;
+
       return {
         _id: String(t._id),
         name: t.name,
         nip: t.nip || "-",
-        email: t.email,
+        kodeGuru: t.kodeGuru || null,
+        email: t.email || "-",
         subjects: Array.from(subjects),
+        rombels: Array.from(rombels).sort((a, b) => a.localeCompare(b, "id")),
+        homeroomClass,
         classes: taughtClasses.map((c) => ({
           _id: String(c._id),
           name: c.name,
@@ -144,6 +176,8 @@ export async function GET(req: NextRequest) {
         })),
         activities,
         isActive: t.isActive !== false,
+        accountStatus: statusInfo.accountStatus,
+        accountStatusCode: statusInfo.accountStatusCode,
       };
     });
 

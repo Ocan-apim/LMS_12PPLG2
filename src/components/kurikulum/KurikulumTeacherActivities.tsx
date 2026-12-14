@@ -106,7 +106,15 @@ function ActivityIcon({ type }: { type: string }) {
   return <Activity className="h-4 w-4" />;
 }
 
-export function KurikulumTeacherActivities() {
+export function KurikulumTeacherActivities({
+  apiEndpoint = "/api/kurikulum/teacher-activities",
+  title = "Riwayat Aktivitas Guru",
+  description = "Pemantauan log aktivitas pembelajaran dan penilaian guru tanpa mengakses konten internal ruang kelas.",
+}: {
+  apiEndpoint?: string;
+  title?: string;
+  description?: string;
+} = {}) {
   const [data, setData] = useState<TeacherActivitiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +138,7 @@ export function KurikulumTeacherActivities() {
       if (endDate) params.set("endDate", endDate);
       if (search.trim()) params.set("search", search.trim());
 
-      const res = await fetch(`/api/kurikulum/teacher-activities?${params.toString()}`);
+      const res = await fetch(`${apiEndpoint}?${params.toString()}`);
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal memuat riwayat aktivitas guru");
@@ -142,7 +150,7 @@ export function KurikulumTeacherActivities() {
     } finally {
       setLoading(false);
     }
-  }, [teacherId, activityType, academicYear, startDate, endDate, search]);
+  }, [apiEndpoint, teacherId, activityType, academicYear, startDate, endDate, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -167,10 +175,10 @@ export function KurikulumTeacherActivities() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
             <Activity className="h-6 w-6 text-indigo-600" />
-            Riwayat Aktivitas Guru
+            {title}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Pemantauan log aktivitas pembelajaran dan penilaian guru tanpa mengakses konten internal ruang kelas.
+            {description}
           </p>
         </div>
 
