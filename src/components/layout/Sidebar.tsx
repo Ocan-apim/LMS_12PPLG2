@@ -68,6 +68,9 @@ type SidebarProps = {
   canSwitchWorkspace?: boolean;
 };
 
+// Temporary UI visibility toggle: set to true to re-enable switching from Guru -> Wali Kelas.
+const SHOW_GURU_TO_WALI_KELAS_SWITCH = false;
+
 export function Sidebar({
   role,
   pathname,
@@ -243,7 +246,7 @@ export function Sidebar({
             Bantuan
           </button>
         )}
-        {role === "guru" && canSwitchWorkspace && (
+        {role === "guru" && canSwitchWorkspace && (inWali || SHOW_GURU_TO_WALI_KELAS_SWITCH) && (
           <WorkspaceSwitchButton current={inWali ? "wali-kelas" : "guru"} />
         )}
         <div>
