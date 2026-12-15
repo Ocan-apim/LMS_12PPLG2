@@ -17,6 +17,9 @@ export interface IUser {
   departmentId?: mongoose.Types.ObjectId;
   classId?: mongoose.Types.ObjectId;
   academicYear?: string;
+  angkatan?: string;
+  academicStatus?: "Aktif" | "Lulus" | "Pindah" | "Nonaktif";
+  graduatedAt?: Date | null;
   
   // Guru specific
   kodeGuru?: string;
@@ -91,6 +94,13 @@ const UserSchema = new Schema<IUser>(
     departmentId: { type: Schema.Types.ObjectId, ref: "Department" },
     classId: { type: Schema.Types.ObjectId, ref: "Class" },
     academicYear: { type: String, trim: true },
+    angkatan: { type: String, trim: true },
+    academicStatus: {
+      type: String,
+      enum: ["Aktif", "Lulus", "Pindah", "Nonaktif"],
+      default: "Aktif",
+    },
+    graduatedAt: { type: Date, default: null },
 
     // Guru fields
     kodeGuru: {

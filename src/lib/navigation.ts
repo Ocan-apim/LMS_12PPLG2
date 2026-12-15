@@ -50,6 +50,11 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
     { href: "/admin/teacher-assignments", label: "Penugasan Mapel", icon: "academic" },
     { href: "/admin/teacher-assignments-2", label: "Penugasan Mapel 2", icon: "academic" },
     { href: "/admin/academic-years", label: "Tahun Ajaran", icon: "schedule" },
+    {
+      href: "/admin/academic-years/preparation",
+      label: "Persiapan Tahun Ajaran",
+      icon: "curriculum",
+    },
     { href: "/admin/support", label: "Bantuan Siswa", icon: "support" },
     { href: "/admin/profile", label: "Profil", icon: "users" },
   ],

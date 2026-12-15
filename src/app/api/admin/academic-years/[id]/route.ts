@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { AcademicYear, SchoolSetting } from "@/models";
+import {
+  AcademicYear,
+  HomeroomAssignment,
+  SchoolSetting,
+  StudentEnrollment,
+} from "@/models";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -16,7 +21,7 @@ export async function PUT(req: Request, context: RouteContext) {
     await connectDB();
     const body = await req.json();
 
-    const { name, semester, startDate, endDate } = body;
+    const { name, semester, status, startDate, endDate } = body;
 
     if (!name || !semester) {
       return NextResponse.json(
@@ -29,6 +34,16 @@ export async function PUT(req: Request, context: RouteContext) {
     }
 
     const cleanName = String(name).trim();
+    if (!/^\d{4}\/\d{4}$/.test(cleanName)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Format tahun ajaran harus YYYY/YYYY (contoh: 2026/2027)",
+        },
+        { status: 400 }
+      );
+    }
+
     const duplicate = await AcademicYear.findOne({
       _id: { $ne: id },
       name: cleanName,
@@ -44,16 +59,33 @@ export async function PUT(req: Request, context: RouteContext) {
       );
     }
 
-    const updated = await AcademicYear.findByIdAndUpdate(
-      id,
-      {
-        name: cleanName,
-        semester,
-        startDate: startDate ? new Date(startDate) : undefined,
-        endDate: endDate ? new Date(endDate) : undefined,
-      },
-      { new: true, runValidators: true }
-    );
+    const existingDoc = await AcademicYear.findById(id).lean<{
+      isActive?: boolean;
+      status?: string;
+    } | null>();
+    if (!existingDoc) {
+      return NextResponse.json(
+        { success: false, message: "Tahun ajaran tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      name: cleanName,
+      semester,
+      startDate: startDate ? new Date(startDate) : undefined,
+      endDate: endDate ? new Date(endDate) : undefined,
+    };
+
+    if (!existingDoc.isActive && (status === "Persiapan" || status === "Arsip")) {
+      updatePayload.status = status;
+      updatePayload.archivedAt = status === "Arsip" ? new Date() : null;
+    }
+
+    const updated = await AcademicYear.findByIdAndUpdate(id, updatePayload, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!updated) {
       return NextResponse.json(
@@ -98,8 +130,23 @@ export async function DELETE(_req: Request, context: RouteContext) {
       return NextResponse.json(
         {
           success: false,
+          message: "Tahun ajaran yang sedang aktif tidak dapat dihapus",
+        },
+        { status: 400 }
+      );
+    }
+
+    const [hasEnrollments, hasHomerooms] = await Promise.all([
+      StudentEnrollment.exists({ academicYearId: id }),
+      HomeroomAssignment.exists({ academicYearId: id }),
+    ]);
+
+    if (hasEnrollments || hasHomerooms) {
+      return NextResponse.json(
+        {
+          success: false,
           message:
-            "Tahun ajaran aktif tidak dapat dihapus. Aktifkan tahun ajaran lain terlebih dahulu.",
+            "Tahun ajaran ini sudah memiliki riwayat penempatan siswa atau Wali Kelas sehingga tidak dapat dihapus. Ubah statusnya menjadi Arsip.",
         },
         { status: 400 }
       );

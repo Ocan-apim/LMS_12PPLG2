@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { User, ClassModel, CourseClass } from "@/models";
@@ -153,14 +154,62 @@ export async function POST(req: Request) {
     let resolvedGrade = grade;
 
     if (classId) {
-      const targetClass = await ClassModel.findById(classId);
-      if (targetClass) {
-        if (targetClass.departmentId) {
-          resolvedDepartmentId = targetClass.departmentId;
-        }
-        if (targetClass.grade) {
-          resolvedGrade = targetClass.grade;
-        }
+      if (!mongoose.Types.ObjectId.isValid(String(classId))) {
+        return NextResponse.json(
+          { success: false, message: "Format ID rombel tidak valid" },
+          { status: 400 }
+        );
+      }
+
+      const targetClass = await ClassModel.findOne({
+        _id: classId,
+        isActive: true,
+      }).lean<{
+        _id: mongoose.Types.ObjectId;
+        grade?: string;
+        departmentId?: mongoose.Types.ObjectId;
+      } | null>();
+
+      if (!targetClass) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Rombel kelas yang dipilih tidak ditemukan atau tidak aktif",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (grade && String(targetClass.grade) !== String(grade)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Rombel yang dipilih berada pada Kelas ${targetClass.grade}, tidak sesuai dengan Kelas ${grade} yang dipilih.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (
+        departmentId &&
+        targetClass.departmentId &&
+        String(targetClass.departmentId) !== String(departmentId)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Rombel yang dipilih tidak sesuai dengan jurusan yang dipilih.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (targetClass.departmentId) {
+        resolvedDepartmentId = targetClass.departmentId;
+      }
+      if (targetClass.grade) {
+        resolvedGrade = targetClass.grade;
       }
     }
 

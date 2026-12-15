@@ -60,7 +60,16 @@ export default function TambahSiswaBaruPage() {
           deptRes.json(),
           classRes.json(),
         ]);
-        if (deptJson.success) setDepartments(deptJson.data);
+        if (deptJson.success) {
+          setDepartments(deptJson.data);
+          if (
+            Array.isArray(deptJson.data) &&
+            deptJson.data.length > 0 &&
+            !deptJson.data.some((d: DeptOption) => d.code === "PPLG")
+          ) {
+            setDepartmentCode(deptJson.data[0].code);
+          }
+        }
         if (classJson.success) setClasses(classJson.data);
       } catch (err) {
         console.error("Gagal memuat opsi:", err);
@@ -69,12 +78,20 @@ export default function TambahSiswaBaruPage() {
     loadOptions();
   }, []);
 
-  // Filter available classes based on chosen grade & department
-  const selectedDept = departments.find((d) => d.code === departmentCode);
+  // Filter available classes strictly by BOTH selected grade & selected department
+  const selectedDept = departments.find(
+    (d) => d.code.toLowerCase() === departmentCode.toLowerCase()
+  );
   const filteredClasses = classes.filter((c) => {
-    const matchGrade = c.grade === grade;
-    const matchDept = selectedDept ? c.name.includes(selectedDept.code) : true;
-    return matchGrade && matchDept;
+    if (String(c.grade) !== String(grade)) return false;
+    if (!departmentCode) return false;
+    if (c.departmentId?._id && selectedDept?._id) {
+      return String(c.departmentId._id) === String(selectedDept._id);
+    }
+    if (c.departmentId?.code) {
+      return c.departmentId.code.toLowerCase() === departmentCode.toLowerCase();
+    }
+    return false;
   });
 
   async function handleSubmit(e: React.FormEvent) {
@@ -326,14 +343,17 @@ export default function TambahSiswaBaruPage() {
                   Pilih Jurusan / Peminatan SMK
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    { code: "PPLG", label: "PPLG" },
-                    { code: "TJKT", label: "TJKT" },
-                    { code: "DKV", label: "DKV" },
-                    { code: "MPLB", label: "MPLB" },
-                    { code: "Perhotelan", label: "Perhotelan" },
-                    { code: "BDR", label: "BDR / PM" },
-                  ].map((j) => (
+                  {(departments.length > 0
+                    ? departments.map((d) => ({ code: d.code, label: d.code }))
+                    : [
+                        { code: "PPLG", label: "PPLG" },
+                        { code: "TJKT", label: "TJKT" },
+                        { code: "DKV", label: "DKV" },
+                        { code: "MPLB", label: "MPLB" },
+                        { code: "Perhotelan", label: "Perhotelan" },
+                        { code: "BDR", label: "BDR / PM" },
+                      ]
+                  ).map((j) => (
                     <button
                       key={j.code}
                       type="button"
@@ -362,9 +382,14 @@ export default function TambahSiswaBaruPage() {
                 <select
                   value={classId}
                   onChange={(e) => setClassId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                  disabled={filteredClasses.length === 0}
+                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 >
-                  <option value="">-- Pilih Kelas Rombel ({grade} {departmentCode}) --</option>
+                  <option value="">
+                    {filteredClasses.length === 0
+                      ? `-- Rombel tidak tersedia (Kelas ${grade} ${departmentCode}) --`
+                      : `-- Pilih Kelas Rombel (${grade} ${departmentCode}) --`}
+                  </option>
                   {filteredClasses.map((c) => (
                     <option key={c._id} value={c._id}>
                       {c.name}
@@ -373,7 +398,7 @@ export default function TambahSiswaBaruPage() {
                 </select>
                 {filteredClasses.length === 0 && (
                   <p className="mt-1 text-xs text-amber-600">
-                    Belum ada kelas rombel untuk Kelas {grade} jurusan {departmentCode}. Buat kelas di Manajemen Kelas.
+                    Rombel tidak tersedia untuk Kelas {grade} jurusan {departmentCode}. Buat kelas di Manajemen Kelas.
                   </p>
                 )}
               </div>

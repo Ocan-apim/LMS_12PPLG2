@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -37,6 +37,9 @@ interface PreviewRow {
   tanggalLahir: string;
   status: "VALID" | "ERROR";
   isValid: boolean;
+  isExistingStudent?: boolean;
+  hasExistingEnrollmentInTargetYear?: boolean;
+  existingEnrollmentClassName?: string | null;
   errors: string[];
   fieldErrors: {
     name?: string;
@@ -121,6 +124,36 @@ export default function AdminImportStudentsPage() {
 
   // Drag state
   const [dragActive, setDragActive] = useState(false);
+
+  // Academic Year destination state
+  const [academicYears, setAcademicYears] = useState<
+    Array<{ _id: string; name: string; semester: "Ganjil" | "Genap"; isActive: boolean; status?: string }>
+  >([]);
+  const [selectedAcademicYearId, setSelectedAcademicYearId] = useState<string>("");
+  const [existingStudentCount, setExistingStudentCount] = useState(0);
+  const [conflictingEnrollmentCount, setConflictingEnrollmentCount] = useState(0);
+  const [confirmExistingUpdates, setConfirmExistingUpdates] = useState(false);
+  const [targetYearLabel, setTargetYearLabel] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/academic-years");
+        const json = await res.json();
+        if (cancelled || !json.success) return;
+        const list = json.data || [];
+        setAcademicYears(list);
+        const active = list.find((y: { isActive: boolean }) => y.isActive) || list[0];
+        if (active) setSelectedAcademicYearId(String(active._id));
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Template generators matching required format
   function downloadTemplate(type: "csv" | "xlsx") {
@@ -281,10 +314,20 @@ export default function AdminImportStudentsPage() {
       }
 
       // Call server validation API
+      if (!selectedAcademicYearId) {
+        alert("Pilih Tahun Ajaran Tujuan terlebih dahulu sebelum mengunggah berkas.");
+        setLoading(false);
+        return;
+      }
+
       const res = await fetch("/api/admin/students/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: parsedRows, mode: "validate" }),
+        body: JSON.stringify({
+          rows: parsedRows,
+          mode: "validate",
+          academicYearId: selectedAcademicYearId,
+        }),
       });
 
       const json = await res.json();
@@ -293,6 +336,10 @@ export default function AdminImportStudentsPage() {
         setValidDepartments(json.data.validDepartments || []);
         setValidCount(json.data.validCount);
         setErrorCount(json.data.errorCount);
+        setExistingStudentCount(json.data.existingStudentCount || 0);
+        setConflictingEnrollmentCount(json.data.conflictingEnrollmentCount || 0);
+        setConfirmExistingUpdates(false);
+        setTargetYearLabel(json.data.targetAcademicYear?.label || "");
         setStep(2);
       } else {
         alert(json.message || "Gagal memproses validasi berkas.");
@@ -363,10 +410,24 @@ export default function AdminImportStudentsPage() {
         return;
       }
 
+      if (conflictingEnrollmentCount > 0 && !confirmExistingUpdates) {
+        setServerErrorMsg(
+          "Sebagian siswa sudah memiliki penempatan pada tahun ajaran tujuan. Centang kotak konfirmasi pembaruan penempatan terlebih dahulu."
+        );
+        setShowErrorAlertModal(true);
+        setLoading(false);
+        return;
+      }
+
       const res = await fetch("/api/admin/students/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: validRows, mode: "commit" }),
+        body: JSON.stringify({
+          rows: validRows,
+          mode: "commit",
+          academicYearId: selectedAcademicYearId,
+          confirmExistingUpdates,
+        }),
       });
       const json = await res.json();
       if (json.success) {
@@ -452,10 +513,28 @@ export default function AdminImportStudentsPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2 space-y-6">
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-              <h2 className="text-base font-bold text-slate-800">Langkah 1: Unggah Berkas</h2>
+              <h2 className="text-base font-bold text-slate-800">Langkah 1: Pilih Tahun Ajaran &amp; Unggah Berkas</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Pastikan file Anda menggunakan format yang didukung (.xlsx, .xls, atau .csv) agar data dapat divalidasi dengan baik oleh sistem.
+                Pilih Tahun Ajaran Tujuan terlebih dahulu, lalu unggah file Excel/CSV menggunakan template standar (tanpa perlu menambahkan kolom Tahun Ajaran di setiap baris).
               </p>
+
+              <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  Tahun Ajaran Tujuan *
+                </label>
+                <select
+                  value={selectedAcademicYearId}
+                  onChange={(e) => setSelectedAcademicYearId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-hidden"
+                >
+                  <option value="">-- Pilih Tahun Ajaran Tujuan --</option>
+                  {academicYears.map((ay) => (
+                    <option key={ay._id} value={ay._id}>
+                      {ay.name} - Semester {ay.semester} ({ay.isActive ? "Aktif" : ay.status || "Arsip"})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               {/* Drag & Drop Zone */}
               <div
@@ -589,6 +668,16 @@ export default function AdminImportStudentsPage() {
                 <div className="text-[10px] font-semibold text-rose-600 uppercase">BUTUH PERBAIKAN</div>
                 <div className="text-lg font-bold text-rose-700">{errorCount}</div>
               </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 shadow-xs text-center min-w-[120px]">
+                <div className="text-[10px] font-semibold text-blue-600 uppercase">AKUN TERDAFTAR</div>
+                <div className="text-lg font-bold text-blue-700">{existingStudentCount}</div>
+              </div>
+              {targetYearLabel && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 shadow-xs">
+                  <div className="text-[10px] font-semibold text-slate-400 uppercase">TAHUN AJARAN TUJUAN</div>
+                  <div className="text-xs font-bold text-slate-800">{targetYearLabel}</div>
+                </div>
+              )}
 
               <button
                 onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
@@ -607,6 +696,20 @@ export default function AdminImportStudentsPage() {
               <strong>Koreksi Data Langsung:</strong> Klik pada sel yang berbingkai merah untuk mengoreksi data secara langsung di tabel. Status baris akan otomatis diperbarui.
             </div>
           </div>
+
+          {conflictingEnrollmentCount > 0 && (
+            <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmExistingUpdates}
+                onChange={(e) => setConfirmExistingUpdates(e.target.checked)}
+                className="mt-0.5 rounded border-amber-400"
+              />
+              <span>
+                <strong>Konfirmasi Penempatan Ganda ({conflictingEnrollmentCount} siswa):</strong> Sebagian siswa sudah memiliki penempatan pada tahun ajaran <strong>{targetYearLabel}</strong>. Centang kotak ini jika Anda ingin memperbarui penempatan mereka pada tahun ajaran tersebut (riwayat tahun ajaran lain tetap aman).
+              </span>
+            </label>
+          )}
 
           {/* Validation Table Matching Screenshot */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">

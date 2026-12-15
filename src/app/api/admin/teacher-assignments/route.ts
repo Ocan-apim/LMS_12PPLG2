@@ -39,13 +39,18 @@ export async function GET(req: Request) {
       ];
     }
 
+    const activeAcademicYear = await getActiveAcademicYearString();
+    const aaQuery: Record<string, unknown> = { isActive: true };
+    if (activeAcademicYear) {
+      aaQuery.academicYear = activeAcademicYear;
+    }
+
     const [
       teachers,
       subjects,
       rombels,
       departments,
       allAssignments,
-      activeAcademicYear,
     ] = await Promise.all([
       User.find(teacherQuery)
         .populate({
@@ -66,7 +71,7 @@ export async function GET(req: Request) {
         .sort({ grade: 1, name: 1 })
         .lean(),
       Department.find().sort({ name: 1 }).lean(),
-      AcademicAssignment.find({ isActive: true })
+      AcademicAssignment.find(aaQuery)
         .populate("teacherId", "name nip degree role isActive")
         .populate({
           path: "subjectId",
@@ -79,7 +84,6 @@ export async function GET(req: Request) {
           populate: { path: "departmentId", select: "name code" },
         })
         .lean(),
-      getActiveAcademicYearString(),
     ]);
 
     const assignmentsByTeacherId = new Map<string, any[]>();

@@ -253,6 +253,7 @@ export async function syncRombelStudents(
       CourseClass.updateMany(
         {
           isActive: true,
+          isArchived: { $ne: true },
           enrollmentMethod: "rombel",
           $or: [
             { classRombelId: rombelObjId },
@@ -295,6 +296,7 @@ export async function syncSingleStudentRombelEnrollment(
     ClassModel.exists({ _id: rombelObjId, studentIds: studentObjId }),
     CourseClass.find({
       isActive: true,
+      isArchived: { $ne: true },
       enrollmentMethod: "rombel",
       $or: [
         { classRombelId: rombelObjId },
@@ -322,6 +324,7 @@ export async function syncSingleStudentRombelEnrollment(
         {
           _id: { $in: courseClassesMissingStudent.map((c) => c._id) },
           isActive: true,
+          isArchived: { $ne: true },
           enrollmentMethod: "rombel",
         },
         {

@@ -23,3 +23,5 @@ export { SubjectRombelOverride } from "./SubjectRombelOverride";
 export { RaporWeightConfig } from "./RaporWeightConfig";
 export { RaporImportBatch } from "./RaporImportBatch";
 export { RaporRecord } from "./RaporRecord";
+export { StudentEnrollment } from "./StudentEnrollment";
+export { HomeroomAssignment } from "./HomeroomAssignment";

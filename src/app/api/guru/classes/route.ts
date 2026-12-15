@@ -280,8 +280,8 @@ export async function POST(req: Request) {
     const initialStudents = await getActiveStudentIdsForRombel(rombelDoc._id);
     const resolvedAcademicYear =
       academicYear ||
-      rombelDoc.academicYear ||
-      (await getActiveAcademicYearString());
+      (await getActiveAcademicYearString()) ||
+      rombelDoc.academicYear;
 
     const newCourseClass = await CourseClass.create({
       name: generatedClassroomName!,

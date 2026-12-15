@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
-import { User, ClassModel, Department, CourseClass } from "@/models";
+import {
+  AcademicYear,
+  User,
+  ClassModel,
+  Department,
+  CourseClass,
+  StudentEnrollment,
+} from "@/models";
 import {
   cleanStudentIdentifier,
   isValidStudentNameCapitalization,
@@ -39,13 +46,23 @@ const FIELD_NAMES_ID: Record<string, string> = {
 };
 
 export async function POST(req: Request) {
-  const { error } = await requireRole("admin");
-  if (error) return error;
+  const { session, error } = await requireRole("admin");
+  if (error || !session) return error;
 
   try {
     await connectDB();
     const body = await req.json();
-    const { rows, mode } = body as { rows: ImportRowPayload[]; mode: "validate" | "commit" };
+    const {
+      rows,
+      mode,
+      academicYearId,
+      confirmExistingUpdates,
+    } = body as {
+      rows: ImportRowPayload[];
+      mode: "validate" | "commit";
+      academicYearId?: string;
+      confirmExistingUpdates?: boolean;
+    };
 
     if (!Array.isArray(rows) || rows.length === 0) {
       return NextResponse.json(
@@ -54,11 +71,60 @@ export async function POST(req: Request) {
       );
     }
 
-    // Pre-fetch all classes and departments
-    const [allClasses, allDepartments] = await Promise.all([
+    const targetAcademicYear = academicYearId
+      ? await AcademicYear.findById(academicYearId).lean<{
+          _id: unknown;
+          name: string;
+          semester: "Ganjil" | "Genap";
+          isActive: boolean;
+        } | null>()
+      : await AcademicYear.findOne({ isActive: true }).lean<{
+          _id: unknown;
+          name: string;
+          semester: "Ganjil" | "Genap";
+          isActive: boolean;
+        } | null>();
+
+    if (!targetAcademicYear) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Tahun ajaran tujuan wajib dipilih atau belum ada tahun ajaran aktif.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const targetYearLabel = `${targetAcademicYear.name} - ${targetAcademicYear.semester}`;
+
+    // Pre-fetch all classes, departments, and existing student identifiers
+    const [allClasses, allDepartments, existingStudents] = await Promise.all([
       ClassModel.find({ isActive: true }).select("_id name grade departmentId parallelNumber"),
       Department.find({ isActive: true }).select("_id code name"),
+      User.find({ role: "siswa" }).select("_id name nis nisn classId angkatan").lean(),
     ]);
+
+    const classById = new Map<string, string>(
+      allClasses.map((c) => [String(c._id), c.name])
+    );
+    const existingByNis = new Map<string, (typeof existingStudents)[number]>();
+    const existingByNisn = new Map<string, (typeof existingStudents)[number]>();
+    for (const st of existingStudents) {
+      if (st.nis) existingByNis.set(String(st.nis).trim(), st);
+      if (st.nisn) existingByNisn.set(String(st.nisn).trim(), st);
+    }
+
+    const existingStudentIds = existingStudents.map((s) => s._id);
+    const existingEnrollments = await StudentEnrollment.find({
+      academicYearId: targetAcademicYear._id,
+      studentId: { $in: existingStudentIds },
+    })
+      .select("studentId classId")
+      .lean();
+    const enrollmentByStudentId = new Map<string, { classId: unknown }>(
+      existingEnrollments.map((e) => [String(e.studentId), { classId: e.classId }])
+    );
 
     const classMap = new Map(allClasses.map((c) => [c.name.toUpperCase().trim(), c]));
     const deptMap = new Map<string, typeof allDepartments[0]>();
@@ -195,14 +261,54 @@ export async function POST(req: Request) {
         fieldErrors.tanggalLahir = "Format harus DD/MM/YYYY";
       }
 
-      const isValid = errors.length === 0;
-
       // Class matching if all class components are present
       let matchedClass = null;
       if (normalizedKelas && matchedDept && !isNaN(rombelNum)) {
         const fullClassName = `${normalizedKelas} ${matchedDept.code} ${rombelNum}`.toUpperCase();
         matchedClass = classMap.get(fullClassName);
+        if (!matchedClass) {
+          errors.push(
+            `Rombel "${normalizedKelas} ${matchedDept.code} ${rombelNum}" tidak ditemukan. Pastikan rombel sudah tersedia di Manajemen Kelas.`
+          );
+          fieldErrors.rombel = "Rombel tidak terdaftar";
+        }
       }
+
+      // Existing student & identity conflict checks
+      const userByNis = cleanNis ? existingByNis.get(cleanNis) : undefined;
+      const userByNisn = cleanNisn ? existingByNisn.get(cleanNisn) : undefined;
+      let matchedExistingUser = userByNis || userByNisn || null;
+
+      if (
+        userByNis &&
+        userByNisn &&
+        String(userByNis._id) !== String(userByNisn._id)
+      ) {
+        errors.push(
+          `Konflik identitas: NIS ${cleanNis} (${userByNis.name}) dan NISN ${cleanNisn} (${userByNisn.name}) terdaftar pada dua akun siswa berbeda.`
+        );
+        fieldErrors.nis = "Konflik NIS/NISN";
+        fieldErrors.nisn = "Konflik NIS/NISN";
+        matchedExistingUser = null;
+      } else if (
+        matchedExistingUser &&
+        cleanName &&
+        matchedExistingUser.name.trim().toLowerCase() !== cleanName.toLowerCase()
+      ) {
+        errors.push(
+          `Konflik nama akun: NIS/NISN cocok dengan siswa "${matchedExistingUser.name}" di sistem, berbeda dengan "${cleanName}".`
+        );
+        fieldErrors.name = "Nama tidak cocok dengan akun terdaftar";
+      }
+
+      const existingEnrollment = matchedExistingUser
+        ? enrollmentByStudentId.get(String(matchedExistingUser._id))
+        : undefined;
+      const existingEnrollmentClassName = existingEnrollment
+        ? classById.get(String(existingEnrollment.classId)) || "Rombel Lain"
+        : null;
+
+      const isValid = errors.length === 0;
 
       validatedRows.push({
         index: rowIndex,
@@ -218,6 +324,9 @@ export async function POST(req: Request) {
         parsedBirthDate: parsedDate ? parsedDate.toISOString() : undefined,
         classId: matchedClass ? matchedClass._id : undefined,
         departmentId: matchedDept ? matchedDept._id : undefined,
+        isExistingStudent: Boolean(matchedExistingUser),
+        hasExistingEnrollmentInTargetYear: Boolean(existingEnrollment),
+        existingEnrollmentClassName,
         status: isValid ? "VALID" : "ERROR",
         isValid,
         errors,
@@ -228,6 +337,12 @@ export async function POST(req: Request) {
     if (mode === "validate") {
       const validCount = validatedRows.filter((r) => r.isValid).length;
       const errorCount = validatedRows.filter((r) => !r.isValid).length;
+      const existingStudentCount = validatedRows.filter(
+        (r) => r.isExistingStudent
+      ).length;
+      const conflictingEnrollmentCount = validatedRows.filter(
+        (r) => r.hasExistingEnrollmentInTargetYear
+      ).length;
 
       return NextResponse.json({
         success: true,
@@ -235,6 +350,16 @@ export async function POST(req: Request) {
           totalRows: validatedRows.length,
           validCount,
           errorCount,
+          existingStudentCount,
+          newStudentCount: validatedRows.length - existingStudentCount,
+          conflictingEnrollmentCount,
+          targetAcademicYear: {
+            _id: String(targetAcademicYear._id),
+            name: targetAcademicYear.name,
+            semester: targetAcademicYear.semester,
+            label: targetYearLabel,
+            isActive: targetAcademicYear.isActive,
+          },
           rows: validatedRows,
           validDepartments: allDepartments.map((d) => ({
             code: d.code,
@@ -291,33 +416,30 @@ export async function POST(req: Request) {
       );
     }
 
+    const hasConflictingEnrollments = validRowsToCommit.some(
+      (r) => r.hasExistingEnrollmentInTargetYear
+    );
+    if (hasConflictingEnrollments && !confirmExistingUpdates) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "CONFIRM_EXISTING_ENROLLMENTS",
+          message:
+            "Sebagian siswa sudah memiliki penempatan pada tahun ajaran tujuan. Konfirmasi pembaruan penempatan diperlukan untuk melanjutkan.",
+        },
+        { status: 409 }
+      );
+    }
+
     const defaultPassword = await bcrypt.hash("password123", 10);
     const createdUsers = [];
 
     for (const item of validRowsToCommit) {
       const studentEmail = `${item.nisn || item.nis}@siswa.smk.sch.id`;
-
-      // Resolve or auto-create class if not exists
-      let finalClassId = item.classId;
-      const gradeNum = item.kelas === "X" ? "10" : item.kelas === "XI" ? "11" : "12";
-
-      if (!finalClassId && item.departmentId) {
-        const fullClassName = `${item.kelas} ${item.jurusan} ${item.rombel}`;
-        let cls = await ClassModel.findOne({ name: fullClassName });
-        if (!cls) {
-          cls = await ClassModel.create({
-            name: fullClassName,
-            grade: gradeNum,
-            departmentId: item.departmentId,
-            parallelNumber: parseInt(item.rombel, 10) || 1,
-            academicYear: "2024/2025 - Genap",
-            maxCapacity: 36,
-            studentIds: [],
-            isActive: true,
-          });
-        }
-        finalClassId = cls._id;
-      }
+      const finalClassId = item.classId;
+      const gradeNum = (
+        item.kelas === "X" ? "10" : item.kelas === "XI" ? "11" : "12"
+      ) as "10" | "11" | "12";
 
       const cleanNisToSave = (item.nis || "").toString().trim();
       const cleanNisnToSave = (item.nisn || "").toString().trim();
@@ -333,19 +455,29 @@ export async function POST(req: Request) {
 
       let committedUser;
       if (existingUser) {
-        if (existingUser.classId && existingUser.classId.toString() !== finalClassId?.toString()) {
-          await ClassModel.findByIdAndUpdate(existingUser.classId, {
-            $pull: { studentIds: existingUser._id },
-          });
+        if (targetAcademicYear.isActive) {
+          if (
+            existingUser.classId &&
+            existingUser.classId.toString() !== finalClassId?.toString()
+          ) {
+            await ClassModel.findByIdAndUpdate(existingUser.classId, {
+              $pull: { studentIds: existingUser._id },
+            });
+          }
+          existingUser.grade = gradeNum;
+          existingUser.departmentId = item.departmentId;
+          existingUser.classId = finalClassId;
+          existingUser.academicYear = targetYearLabel;
+        }
+        if (!existingUser.angkatan) {
+          existingUser.angkatan = targetAcademicYear.name;
         }
         existingUser.name = item.name;
-        existingUser.gender = item.kelamin === "Perempuan" ? "Perempuan" : "Laki-laki";
+        existingUser.gender =
+          item.kelamin === "Perempuan" ? "Perempuan" : "Laki-laki";
         existingUser.birthPlace = item.tempatLahir;
-        if (item.parsedBirthDate) existingUser.birthDate = new Date(item.parsedBirthDate);
-        existingUser.grade = gradeNum;
-        existingUser.departmentId = item.departmentId;
-        existingUser.classId = finalClassId;
-        existingUser.academicYear = "2024/2025 - Genap";
+        if (item.parsedBirthDate)
+          existingUser.birthDate = new Date(item.parsedBirthDate);
         existingUser.isActive = true;
         if (cleanNisToSave) existingUser.nis = cleanNisToSave;
         if (cleanNisnToSave) existingUser.nisn = cleanNisnToSave;
@@ -361,11 +493,15 @@ export async function POST(req: Request) {
           nisn: cleanNisnToSave,
           gender: item.kelamin === "Perempuan" ? "Perempuan" : "Laki-laki",
           birthPlace: item.tempatLahir,
-          birthDate: item.parsedBirthDate ? new Date(item.parsedBirthDate) : undefined,
+          birthDate: item.parsedBirthDate
+            ? new Date(item.parsedBirthDate)
+            : undefined,
           grade: gradeNum,
           departmentId: item.departmentId,
-          classId: finalClassId,
-          academicYear: "2024/2025 - Genap",
+          classId: targetAcademicYear.isActive ? finalClassId : undefined,
+          academicYear: targetYearLabel,
+          angkatan: targetAcademicYear.name,
+          academicStatus: "Aktif",
           tahunBergabung: new Date().getFullYear().toString(),
           joinYear: new Date().getFullYear(),
           isActive: true,
@@ -373,13 +509,43 @@ export async function POST(req: Request) {
       }
 
       if (finalClassId) {
-        await ClassModel.findByIdAndUpdate(finalClassId, {
-          $addToSet: { studentIds: committedUser._id },
-        });
-        await CourseClass.updateMany(
-          { $or: [{ classRombelId: finalClassId }, { assignedRombelIds: finalClassId }] },
-          { $addToSet: { studentIds: committedUser._id } }
+        await StudentEnrollment.findOneAndUpdate(
+          {
+            studentId: committedUser._id,
+            academicYearId: targetAcademicYear._id,
+          },
+          {
+            $set: {
+              academicYear: targetYearLabel,
+              grade: gradeNum,
+              departmentId: item.departmentId,
+              classId: finalClassId,
+              status: "Aktif",
+              enrollmentType: "impor",
+              createdBy: session.id,
+            },
+          },
+          { upsert: true, new: true }
         );
+
+        if (targetAcademicYear.isActive) {
+          await ClassModel.findByIdAndUpdate(finalClassId, {
+            $addToSet: { studentIds: committedUser._id },
+          });
+          await CourseClass.updateMany(
+            {
+              isActive: true,
+              isArchived: { $ne: true },
+              enrollmentMethod: "rombel",
+              academicYear: targetYearLabel,
+              $or: [
+                { classRombelId: finalClassId },
+                { assignedRombelIds: finalClassId },
+              ],
+            },
+            { $addToSet: { studentIds: committedUser._id } }
+          );
+        }
       }
 
       createdUsers.push(committedUser);
@@ -387,9 +553,10 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `Berhasil mengimpor ${createdUsers.length} siswa ke dalam sistem`,
+      message: `Berhasil mengimpor ${createdUsers.length} siswa untuk Tahun Ajaran ${targetYearLabel}`,
       data: {
         importedCount: createdUsers.length,
+        targetAcademicYear: targetYearLabel,
       },
     });
   } catch (err: unknown) {

@@ -103,6 +103,7 @@ export async function findConflictingSubjectRombelTeacher(params: {
   subjectId: string | mongoose.Types.ObjectId;
   classId: string | mongoose.Types.ObjectId;
   teacherId: string | mongoose.Types.ObjectId;
+  academicYear?: string;
   excludeAssignmentId?: string;
 }): Promise<{
   conflict: boolean;
@@ -115,6 +116,9 @@ export async function findConflictingSubjectRombelTeacher(params: {
     isActive: true,
     teacherId: { $ne: params.teacherId },
   };
+  if (params.academicYear) {
+    query.academicYear = params.academicYear;
+  }
   if (
     params.excludeAssignmentId &&
     mongoose.Types.ObjectId.isValid(params.excludeAssignmentId)
@@ -274,13 +278,31 @@ export interface AssignedSubjectWithRombels {
  * rombels explicitly assigned by Admin to each (teacher, subject) combination.
  */
 export async function getTeacherAssignedSubjectsAndRombels(
-  teacherId: string
+  teacherId: string,
+  academicYear?: string
 ): Promise<AssignedSubjectWithRombels[]> {
   if (!teacherId || !mongoose.Types.ObjectId.isValid(teacherId)) {
     return [];
   }
 
   const teacherObjId = new mongoose.Types.ObjectId(teacherId);
+  const resolvedYear = academicYear || (await getActiveAcademicYearString());
+  const aaFilter: Record<string, unknown> = {
+    teacherId: teacherObjId,
+    isActive: true,
+  };
+  if (resolvedYear) {
+    aaFilter.academicYear = resolvedYear;
+  }
+
+  const ccFilter: Record<string, unknown> = {
+    teacherId: teacherObjId,
+    isActive: true,
+    isArchived: { $ne: true },
+  };
+  if (resolvedYear) {
+    ccFilter.academicYear = resolvedYear;
+  }
 
   const [teacherDoc, directSubjects, academicAssignments, activeCourseClasses] =
     await Promise.all([
@@ -290,7 +312,7 @@ export async function getTeacherAssignedSubjectsAndRombels(
       Subject.find({ teacherIds: teacherObjId, isActive: true })
         .populate("departmentId", "name code")
         .lean(),
-      AcademicAssignment.find({ teacherId: teacherObjId, isActive: true })
+      AcademicAssignment.find(aaFilter)
         .populate({
           path: "subjectId",
           select: "name code category departmentId isActive",
@@ -302,11 +324,7 @@ export async function getTeacherAssignedSubjectsAndRombels(
           populate: { path: "departmentId", select: "name code" },
         })
         .lean(),
-      CourseClass.find({
-        teacherId: teacherObjId,
-        isActive: true,
-        isArchived: { $ne: true },
-      })
+      CourseClass.find(ccFilter)
         .select("_id subjectId classRombelId name")
         .lean(),
     ]);
@@ -454,7 +472,9 @@ export async function syncTeacherSubjectRombelAssignments(params: {
   }
 
   const teacherObjId = new mongoose.Types.ObjectId(teacherId);
-  const yearStr = academicYear || (await getActiveAcademicYearString());
+  const activeYearStr = await getActiveAcademicYearString();
+  const yearStr = academicYear || activeYearStr;
+  const isEditingActiveYear = !activeYearStr || yearStr === activeYearStr;
 
   // Collect all unique subjectIds from both subjectIds and subjectAssignments
   const finalSubjectIdSet = new Set<string>();
@@ -585,11 +605,12 @@ export async function syncTeacherSubjectRombelAssignments(params: {
           };
         }
 
-        // Enforce single teacher per (subjectId, rombelId) combination
+        // Enforce single teacher per (subjectId, rombelId) combination within this academic year
         const conflictCheck = await findConflictingSubjectRombelTeacher({
           subjectId: subDoc._id,
           classId: rDoc._id,
           teacherId: teacherObjId,
+          academicYear: yearStr,
         });
         if (conflictCheck.conflict) {
           return {
@@ -610,42 +631,51 @@ export async function syncTeacherSubjectRombelAssignments(params: {
     }
   }
 
-  // Sync User.subjects and Subject.teacherIds
+  // Sync User.subjects and Subject.teacherIds ONLY when editing the active academic year
   const subjectObjIds = resolvedSubjectIds.map(
     (id) => new mongoose.Types.ObjectId(id)
   );
 
-  await Promise.all([
-    User.findByIdAndUpdate(teacherObjId, {
-      $set: { subjects: subjectObjIds },
-    }),
-    Subject.updateMany(
-      { teacherIds: teacherObjId, _id: { $nin: subjectObjIds } },
-      { $pull: { teacherIds: teacherObjId } }
-    ),
-    ...(subjectObjIds.length > 0
-      ? [
-          Subject.updateMany(
-            { _id: { $in: subjectObjIds } },
-            { $addToSet: { teacherIds: teacherObjId } }
-          ),
-        ]
-      : []),
-    // Remove academic assignments for subjects no longer assigned to this teacher
+  const syncOps: Promise<unknown>[] = [
+    // Remove academic assignments for subjects no longer assigned to this teacher in this academic year
     AcademicAssignment.deleteMany({
       teacherId: teacherObjId,
+      academicYear: yearStr,
       ...(subjectObjIds.length > 0
         ? { subjectId: { $nin: subjectObjIds } }
         : {}),
     }),
-  ]);
+  ];
 
-  // Sync per-subject rombel assignments if provided
+  if (isEditingActiveYear) {
+    syncOps.push(
+      User.findByIdAndUpdate(teacherObjId, {
+        $set: { subjects: subjectObjIds },
+      }),
+      Subject.updateMany(
+        { teacherIds: teacherObjId, _id: { $nin: subjectObjIds } },
+        { $pull: { teacherIds: teacherObjId } }
+      )
+    );
+    if (subjectObjIds.length > 0) {
+      syncOps.push(
+        Subject.updateMany(
+          { _id: { $in: subjectObjIds } },
+          { $addToSet: { teacherIds: teacherObjId } }
+        )
+      );
+    }
+  }
+
+  await Promise.all(syncOps);
+
+  // Sync per-subject rombel assignments if provided (strictly scoped to academicYear: yearStr)
   for (const pair of validatedPairs) {
-    // Remove rombel assignments for this (teacher, subject) that are not in pair.rombelIds
+    // Remove rombel assignments for this (teacher, subject, yearStr) not in pair.rombelIds
     await AcademicAssignment.deleteMany({
       teacherId: teacherObjId,
       subjectId: pair.subjectId,
+      academicYear: yearStr,
       ...(pair.rombelIds.length > 0
         ? { classId: { $nin: pair.rombelIds } }
         : {}),
@@ -656,6 +686,7 @@ export async function syncTeacherSubjectRombelAssignments(params: {
         teacherId: teacherObjId,
         subjectId: pair.subjectId,
         classId: rombelObjId,
+        academicYear: yearStr,
       });
       if (existing) {
         if (!existing.isActive) {
@@ -778,6 +809,8 @@ export async function validateGuruMapelClassCreation(params: {
     };
   }
 
+  const activeYearStr = await getActiveAcademicYearString();
+
   // 3. The subject must be assigned to that authenticated teacher
   const teacherSubjectIds = Array.isArray(teacherDoc.subjects)
     ? teacherDoc.subjects.map((s: any) => String(s._id || s))
@@ -789,6 +822,7 @@ export async function validateGuruMapelClassCreation(params: {
     teacherId: teacherDoc._id,
     subjectId: subjectDoc._id,
     isActive: true,
+    ...(activeYearStr ? { academicYear: activeYearStr } : {}),
   });
 
   const isSubjectAssignedToTeacher =
@@ -859,6 +893,7 @@ export async function validateGuruMapelClassCreation(params: {
     subjectId: subjectDoc._id,
     classId: rombelDoc._id,
     isActive: true,
+    ...(activeYearStr ? { academicYear: activeYearStr } : {}),
   }).lean();
 
   if (!assignedCombo) {
@@ -888,11 +923,12 @@ export async function validateGuruMapelClassCreation(params: {
     };
   }
 
-  // 8. Prevent duplicate active Mapel Class for the same (teacherId, subjectId, classRombelId)
+  // 8. Prevent duplicate active Mapel Class for the same (teacherId, subjectId, classRombelId, academicYear)
   const duplicateActiveClass = await CourseClass.findOne({
     teacherId: teacherDoc._id,
     subjectId: subjectDoc._id,
     classRombelId: rombelDoc._id,
+    ...(activeYearStr ? { academicYear: activeYearStr } : {}),
     isActive: true,
     isArchived: { $ne: true },
   }).lean();
