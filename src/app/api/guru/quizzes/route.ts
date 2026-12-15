@@ -11,6 +11,23 @@ import { validateQuizForPublish } from "@/lib/quiz-validation";
 const MAX_QUIZ_DURATION_MINUTES = 300;
 const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
 
+function parseValidatedQuizDueDate(rawDueDate: unknown): {
+  value: Date | null;
+  error?: string;
+} {
+  if (rawDueDate === undefined || rawDueDate === null || rawDueDate === "") {
+    return { value: null };
+  }
+  const d = new Date(String(rawDueDate));
+  if (Number.isNaN(d.getTime())) {
+    return {
+      value: null,
+      error: "Format batas waktu (deadline) kuis tidak valid.",
+    };
+  }
+  return { value: d };
+}
+
 function resolveValidatedDurationSeconds(
   durationMinutes: unknown,
   durationSeconds: unknown
@@ -100,6 +117,14 @@ export async function POST(req: Request) {
     if (resolvedDuration.error || !resolvedDuration.value) {
       return NextResponse.json(
         { success: false, message: resolvedDuration.error || "Durasi kuis tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const parsedDueDate = parseValidatedQuizDueDate(dueDate);
+    if (parsedDueDate.error) {
+      return NextResponse.json(
+        { success: false, message: parsedDueDate.error },
         { status: 400 }
       );
     }
@@ -210,7 +235,7 @@ export async function POST(req: Request) {
       questions: sanitizedQuestions,
       totalPoints: rawTotalPoints,
       maxRawPoints: computedMaxRawPoints,
-      dueDate: dueDate ? new Date(dueDate) : undefined,
+      dueDate: parsedDueDate.value ?? undefined,
       isPublished: shouldPublish,
     });
 

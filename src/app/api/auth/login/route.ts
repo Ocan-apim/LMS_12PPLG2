@@ -327,6 +327,23 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    const errName = error instanceof Error ? error.name : "";
+    const errMsg = error instanceof Error ? error.message : "";
+    if (
+      errName === "MongooseServerSelectionError" ||
+      errMsg.includes("ECONNREFUSED") ||
+      errMsg.includes("Server selection timed out")
+    ) {
+      console.error("Login DB connection error:", errName, errMsg);
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Koneksi ke database lokal gagal. Pastikan layanan MongoDB aktif.",
+        },
+        { status: 503 }
+      );
+    }
     console.error("Login error:", error);
     return NextResponse.json(
       { success: false, message: "Terjadi kesalahan server" },

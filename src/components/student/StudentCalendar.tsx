@@ -639,15 +639,15 @@ export function StudentCalendar() {
                                   key={`${ev.id}-${dayIdx}`}
                                   onClick={() => setSelectedEvent(ev)}
                                   className={`cursor-pointer truncate rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
-                                    ev.type === "ujian"
-                                      ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                                      : ev.status === "late"
-                                        ? "bg-red-100 text-red-800 hover:bg-red-200"
+                                    ev.status === "late"
+                                      ? "bg-red-100 text-red-800 hover:bg-red-200"
+                                      : ev.type === "ujian"
+                                        ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                                         : "bg-[#f4edff] text-[#674ce7] hover:bg-[#e9dcff]"
                                   }`}
-                                  title={`${ev.title} (${ev.subject})`}
+                                  title={`${ev.title} (${ev.subject})${ev.status === "late" ? " — Melewati Batas Waktu" : ""}`}
                                 >
-                                  {ev.title}
+                                  {ev.status === "late" ? `Terlambat: ${ev.title}` : ev.title}
                                 </div>
                               ))}
                               {dayAcademicEvents.length > 2 && (
@@ -738,22 +738,37 @@ export function StudentCalendar() {
                     : "border-purple-200 bg-[#fbf8ff]"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
-                      selectedEvent.isPersonal || selectedEvent.type === "event"
-                        ? "bg-blue-600 text-white"
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                        selectedEvent.isPersonal || selectedEvent.type === "event"
+                          ? "bg-blue-600 text-white"
+                          : selectedEvent.type === "ujian"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-[#eee9ff] text-[#674ce7]"
+                      }`}
+                    >
+                      {selectedEvent.isPersonal || selectedEvent.type === "event"
+                        ? "Event Pribadi"
                         : selectedEvent.type === "ujian"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-[#eee9ff] text-[#674ce7]"
-                    }`}
-                  >
-                    {selectedEvent.isPersonal || selectedEvent.type === "event"
-                      ? "Event Pribadi"
-                      : selectedEvent.type === "ujian"
-                        ? "Kuis / Ujian"
-                        : "Tugas Akademik"}
-                  </span>
+                          ? "Kuis / Ujian"
+                          : "Tugas Akademik"}
+                    </span>
+                    {!selectedEvent.isPersonal && selectedEvent.type !== "event" && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                          selectedEvent.status === "late"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {selectedEvent.status === "late"
+                          ? "Melewati Batas Waktu"
+                          : "Belum Dikerjakan"}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setSelectedEvent(null)}
@@ -958,9 +973,20 @@ export function StudentCalendar() {
                       <p className="mt-1.5 text-xs font-bold text-slate-900 line-clamp-1">
                         {task.title}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-slate-500">
-                        Batas: {task.date}
-                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <p className="text-[10px] text-slate-500">
+                          Batas: {task.date}
+                        </p>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                            task.status === "late"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {task.status === "late" ? "Terlambat" : "Belum Dikerjakan"}
+                        </span>
+                      </div>
                     </Link>
                   ))}
                 </div>

@@ -23,6 +23,23 @@ import { validateQuizForPublish } from "@/lib/quiz-validation";
 const MAX_QUIZ_DURATION_MINUTES = 300;
 const MAX_QUIZ_DURATION_SECONDS = MAX_QUIZ_DURATION_MINUTES * 60;
 
+function parseValidatedQuizDueDate(rawDueDate: unknown): {
+  value: Date | null;
+  error?: string;
+} {
+  if (rawDueDate === undefined || rawDueDate === null || rawDueDate === "") {
+    return { value: null };
+  }
+  const d = new Date(String(rawDueDate));
+  if (Number.isNaN(d.getTime())) {
+    return {
+      value: null,
+      error: "Format batas waktu (deadline) kuis tidak valid.",
+    };
+  }
+  return { value: d };
+}
+
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
@@ -241,7 +258,16 @@ export async function PUT(req: Request, context: RouteContext) {
     } else if (totalPoints !== undefined) {
       updateFields.totalPoints = Number(totalPoints);
     }
-    if (dueDate !== undefined) updateFields.dueDate = dueDate ? new Date(dueDate) : undefined;
+    if (dueDate !== undefined) {
+      const parsedDueDate = parseValidatedQuizDueDate(dueDate);
+      if (parsedDueDate.error) {
+        return NextResponse.json(
+          { success: false, message: parsedDueDate.error },
+          { status: 400 }
+        );
+      }
+      updateFields.dueDate = parsedDueDate.value;
+    }
     if (isPublished !== undefined) updateFields.isPublished = Boolean(isPublished);
 
     const updated = await Quiz.findByIdAndUpdate(id, updateFields, { new: true }).populate(

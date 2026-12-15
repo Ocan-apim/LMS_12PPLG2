@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { requireRole } from "@/lib/session";
 import { CourseClass, Assignment, Quiz, Submission, StudentEvent, User } from "@/models";
+import { isAttemptFinalized } from "@/lib/quiz-session";
 
 /**
  * Validates and normalizes a date input into a timezone-safe "YYYY-MM-DD" calendar string.
@@ -197,23 +198,27 @@ export async function GET(_req: Request) {
         (a.quizId ? subByQuiz.get(String(a.quizId)) : null);
       const dueDate = new Date(a.dueDate);
 
+      const isQuiz = a.type === "kuis" || Boolean(a.quizId) || a.title.toLowerCase().includes("kuis");
+      const eventType: "tugas" | "ujian" = isQuiz ? "ujian" : "tugas";
+
+      const isCompleted = isQuiz
+        ? isAttemptFinalized(sub)
+        : Boolean(sub && ["turned_in", "late", "graded"].includes(sub.status));
+
       let status: "completed" | "pending" | "late" = "pending";
-      if (sub && ["turned_in", "late", "graded"].includes(sub.status)) {
+      if (isCompleted) {
         status = "completed";
       } else if (dueDate < now) {
         status = "late";
       }
 
-      const isQuiz = a.type === "kuis" || Boolean(a.quizId) || a.title.toLowerCase().includes("kuis");
-      const eventType: "tugas" | "ujian" = isQuiz ? "ujian" : "tugas";
-
       let color: "orange" | "purple" | "blue" | "green" | "red" = "purple";
-      if (isQuiz) {
-        color = "green";
-      } else if (status === "late") {
+      if (status === "late") {
         color = "red";
       } else if (status === "completed") {
         color = "blue";
+      } else if (isQuiz) {
+        color = "green";
       } else {
         color = "purple";
       }
@@ -261,7 +266,7 @@ export async function GET(_req: Request) {
       const dueDate = new Date(q.dueDate);
 
       let status: "completed" | "pending" | "late" = "pending";
-      if (sub && ["turned_in", "late", "graded"].includes(sub.status)) {
+      if (isAttemptFinalized(sub)) {
         status = "completed";
       } else if (dueDate < now) {
         status = "late";
@@ -294,7 +299,7 @@ export async function GET(_req: Request) {
         endDate: dateStr,
         time: timeStr,
         rawDueDate: q.dueDate,
-        color: "green",
+        color: status === "late" ? ("red" as const) : ("green" as const),
         type: "ujian",
         status,
         isPersonal: false,
@@ -303,18 +308,21 @@ export async function GET(_req: Request) {
       });
     });
 
-    // Active upcoming academic tasks (tasks that are not completed)
-    const activeTasks = academicEvents
-      .filter((e) => e.status !== "completed")
-      .slice(0, 6);
+    // Only display academic activities that the current student has not completed
+    const visibleAcademicEvents = academicEvents.filter(
+      (e) => e.status !== "completed"
+    );
 
-    const combinedEvents = [...academicEvents, ...personalEvents];
+    // Active upcoming academic tasks (tasks that are not completed)
+    const activeTasks = visibleAcademicEvents.slice(0, 6);
+
+    const combinedEvents = [...visibleAcademicEvents, ...personalEvents];
 
     return NextResponse.json({
       success: true,
       data: {
         events: combinedEvents,
-        academicEvents,
+        academicEvents: visibleAcademicEvents,
         personalEvents,
         activeTasks,
       },

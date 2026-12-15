@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { uploadMediaFile } from "@/lib/media-upload";
 import {
   Clock,
+  Calendar,
   Award,
   BookOpen,
   Plus,
@@ -84,6 +85,8 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
   const [selectedClassId, setSelectedClassId] = useState(initialClassId);
   const [quizTitle, setQuizTitle] = useState("");
   const [durationMinutesInput, setDurationMinutesInput] = useState<string>("10");
+  const [dueDate, setDueDate] = useState("");
+  const [dueTime, setDueTime] = useState("23:59");
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [loadingExisting, setLoadingExisting] = useState(isEditMode);
 
@@ -191,6 +194,21 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
             : String(qz.courseClassId || "");
         if (clsId) setSelectedClassId(clsId);
         setDurationMinutesInput(String(secondsToMinutesValue(qz.durationSeconds)));
+        if (qz.dueDate) {
+          const d = new Date(qz.dueDate);
+          if (!Number.isNaN(d.getTime())) {
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, "0");
+            const dd = String(d.getDate()).padStart(2, "0");
+            const hh = String(d.getHours()).padStart(2, "0");
+            const min = String(d.getMinutes()).padStart(2, "0");
+            setDueDate(`${yyyy}-${mm}-${dd}`);
+            setDueTime(`${hh}:${min}`);
+          }
+        } else {
+          setDueDate("");
+          setDueTime("23:59");
+        }
 
         if (Array.isArray(qz.questions) && qz.questions.length > 0) {
           const mapped: QuestionItem[] = qz.questions.map(
@@ -538,6 +556,14 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
         : "/api/guru/quizzes";
       const method = isEditMode ? "PUT" : "POST";
 
+      const combinedDueDate = dueDate
+        ? new Date(`${dueDate}T${dueTime || "23:59"}:00`)
+        : null;
+      if (combinedDueDate && Number.isNaN(combinedDueDate.getTime())) {
+        setError("Format batas waktu (deadline) kuis tidak valid.");
+        return;
+      }
+
       const res = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -547,6 +573,7 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
           durationMinutes: parsedMinutes,
           durationSeconds,
           totalPoints,
+          dueDate: combinedDueDate ? combinedDueDate.toISOString() : null,
           questions: formattedQuestions,
           isPublished: publish,
         }),
@@ -726,6 +753,64 @@ export function GuruQuizBuilder({ editQuizId }: GuruQuizBuilderProps) {
               {titleError}
             </p>
           )}
+        </div>
+
+        {/* Batas Waktu (Deadline) — mengikuti pola Tenggat Waktu Tugas */}
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+              <Calendar className="size-4 text-blue-600" />
+              <span>Batas Waktu (Deadline)</span>
+              <span className="text-[11px] font-normal text-slate-400">
+                (Opsional • Terpisah dari durasi pengerjaan kuis)
+              </span>
+            </div>
+            {dueDate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDueDate("");
+                  setDueTime("23:59");
+                }}
+                className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 transition cursor-pointer"
+              >
+                Hapus batas waktu
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="quiz-due-date"
+                className="block text-[11px] font-semibold text-slate-500 mb-1"
+              >
+                Tanggal Berakhir
+              </label>
+              <input
+                id="quiz-due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="quiz-due-time"
+                className="block text-[11px] font-semibold text-slate-500 mb-1"
+              >
+                Waktu Berakhir
+              </label>
+              <input
+                id="quiz-due-time"
+                type="time"
+                value={dueTime}
+                disabled={!dueDate}
+                onChange={(e) => setDueTime(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Toolbar row with Numeric Minutes Input, Points, Type Dropdown, and Publikasi Button */}
