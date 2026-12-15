@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  Plus,
   Search,
   CheckCircle2,
   XCircle,
@@ -124,24 +123,6 @@ export default function AdminUsersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRole, selectedStatus, search]);
 
-  function handleOpenCreate() {
-    setEditingUser(null);
-    setFormData({
-      name: "",
-      email: "",
-      loginUsername: "",
-      password: "password123",
-      role: "guru",
-      nip: "",
-      nisn: "",
-      phone: "",
-      isActive: true,
-      requireActivation: true,
-    });
-    setFormError("");
-    setIsModalOpen(true);
-  }
-
   function handleOpenEdit(u: UserItem) {
     setEditingUser(u);
     setFormData({
@@ -162,15 +143,13 @@ export default function AdminUsersPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!editingUser) return;
     setFormError("");
     setSubmitting(true);
 
     try {
-      const url = editingUser ? `/api/admin/users/${editingUser._id}` : "/api/admin/users";
-      const method = editingUser ? "PATCH" : "POST";
-
-      const res = await fetch(url, {
-        method,
+      const res = await fetch(`/api/admin/users/${editingUser._id}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
@@ -297,13 +276,6 @@ export default function AdminUsersPage() {
             Kelola akun pengguna Guru dan Siswa serta status aktivasi sistem LMS.
           </p>
         </div>
-        <Button
-          onClick={handleOpenCreate}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
-          leftIcon={<Plus className="size-4" />}
-        >
-          Tambah Pengguna
-        </Button>
       </div>
 
       {actionNotice && (
@@ -604,13 +576,13 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      {/* Create / Edit User Modal */}
-      {isModalOpen && (
+      {/* Edit User Modal */}
+      {isModalOpen && editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900">
-                {editingUser ? "Edit Pengguna & Role" : "Tambah Pengguna Baru"}
+                Edit Pengguna &amp; Role
               </h3>
               <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="size-5" />
