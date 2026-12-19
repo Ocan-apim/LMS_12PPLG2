@@ -53,11 +53,11 @@ Buka [http://localhost:3000](http://localhost:3000)
 
 | Role | Email | Password |
 |------|-------|----------|
-| Admin | admin@sekolah.sch.id | password123 |
-| Guru | guru@sekolah.sch.id | password123 |
-| Kurikulum | kurikulum@sekolah.sch.id | password123 |
-| Kepsek | kepsek@sekolah.sch.id | password123 |
-| Siswa | siswa@sekolah.sch.id | password123 |
+| Admin | admin@gmail.com | password123 |
+| Guru | guru@gmail.com | password123 |
+| Kurikulum | kurikulum@gmail.com | password123 |
+| Kepsek | kepsek@gmail.com | password123 |
+| Siswa | siswa@gmail.com | password123 |
 
 ## Yang sudah disiapkan
 
