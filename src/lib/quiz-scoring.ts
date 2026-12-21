@@ -601,23 +601,33 @@ export function resolveSubmissionScoring(
     };
   }
 
-  // 2. If submission already has normalizedScore stored
+  // 2. If submission already has normalizedScore or explicit teacher score stored
   if (
     typeof sub.normalizedScore === "number" &&
     Number.isFinite(sub.normalizedScore)
   ) {
+    const isGraded = sub.status === "graded";
+    const explicitScore =
+      isGraded && typeof sub.score === "number" && Number.isFinite(sub.score)
+        ? roundScore(Math.max(0, Math.min(100, sub.score)))
+        : null;
     const norm = roundScore(Math.max(0, Math.min(100, sub.normalizedScore)));
+    const finalPublished = explicitScore !== null ? explicitScore : norm;
     const raw =
       typeof sub.rawScore === "number" && Number.isFinite(sub.rawScore)
         ? roundScore(sub.rawScore)
         : norm;
-    const isGraded = sub.status === "graded";
+    const provisional =
+      typeof sub.provisionalScore === "number" &&
+      Number.isFinite(sub.provisionalScore)
+        ? roundScore(Math.max(0, Math.min(100, sub.provisionalScore)))
+        : norm;
 
     return {
       rawScore: raw,
       maxRawScore: fallbackMaxRaw,
-      normalizedScore: isGraded ? norm : null,
-      provisionalScore: norm,
+      normalizedScore: isGraded ? finalPublished : null,
+      provisionalScore: provisional,
       objectiveRawScore:
         typeof sub.objectiveRawScore === "number"
           ? roundScore(sub.objectiveRawScore)

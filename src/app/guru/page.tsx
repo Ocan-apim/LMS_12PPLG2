@@ -33,11 +33,25 @@ interface DashboardData {
   };
   recentSubmissions: Array<{
     _id: string;
-    studentId?: { _id: string; name: string; nisn: string };
-    assignmentId?: { _id: string; title: string };
+    submissionType?: "kuis" | "tugas";
+    isQuiz?: boolean;
+    title?: string;
+    studentId?: { _id: string; name: string; nisn?: string } | null;
+    assignmentId?: { _id: string; title: string; courseClassId?: string | null } | null;
+    quizId?: { _id: string; title: string; courseClassId?: string | null } | null;
+    courseClassId?: string | null;
+    courseClassName?: string;
+    rombelName?: string | null;
     status: string;
+    gradingStatus?: "not_started" | "pending_manual" | "completed" | "invalid_max_score";
+    isPendingManual?: boolean;
+    isFinalGraded?: boolean;
+    hasEssayQuestions?: boolean;
+    gradingStatusLabel?: string;
     submittedAt: string;
-    score?: number;
+    score?: number | null;
+    targetId?: string | null;
+    gradingUrl?: string | null;
   }>;
 }
 
@@ -50,7 +64,7 @@ export default function GuruDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/guru/dashboard");
+      const res = await fetch("/api/guru/dashboard", { cache: "no-store" });
       const json = await res.json();
       if (json.success) {
         setData(json.data);
@@ -68,7 +82,7 @@ export default function GuruDashboardPage() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/guru/dashboard");
+        const res = await fetch("/api/guru/dashboard", { cache: "no-store" });
         const json = await res.json();
         if (!active) return;
         if (json.success) {
@@ -235,7 +249,8 @@ export default function GuruDashboardPage() {
                 <thead>
                   <tr className="border-b border-slate-100 text-slate-400 font-semibold text-[11px]">
                     <th className="pb-3 px-3 font-medium">Siswa</th>
-                    <th className="pb-3 px-3 font-medium">Tugas</th>
+                    <th className="pb-3 px-3 font-medium">Tugas / Kuis</th>
+                    <th className="pb-3 px-3 font-medium">Kelas Mapel</th>
                     <th className="pb-3 px-3 font-medium">Dikirim</th>
                     <th className="pb-3 px-3 font-medium">Status</th>
                     <th className="pb-3 px-3 text-right font-medium">Aksi</th>
@@ -244,55 +259,112 @@ export default function GuruDashboardPage() {
                 <tbody className="divide-y divide-slate-100">
                   {recentSubmissions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
-                        Belum ada pengumpulan tugas.
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Belum ada pengumpulan tugas atau kuis.
                       </td>
                     </tr>
                   ) : (
-                    recentSubmissions.map((sub) => (
-                      <tr key={sub._id} className="hover:bg-slate-50 transition">
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex size-7 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700 text-[10px]">
-                              {sub.studentId?.name.substring(0, 2).toUpperCase() || "SW"}
+                    recentSubmissions.map((sub) => {
+                      const studentName = sub.studentId?.name || "Siswa";
+                      const isQuiz = Boolean(sub.isQuiz || sub.submissionType === "kuis" || sub.quizId);
+                      const title =
+                        sub.title ||
+                        (isQuiz ? sub.quizId?.title || sub.assignmentId?.title : sub.assignmentId?.title || sub.quizId?.title) ||
+                        (isQuiz ? "Kuis" : "Tugas");
+                      const courseClassName = sub.courseClassName || "-";
+                      const showRombelSub =
+                        Boolean(sub.rombelName) &&
+                        !courseClassName.toLowerCase().includes((sub.rombelName || "").toLowerCase());
+                      const isPendingEssay =
+                        Boolean(sub.isPendingManual) ||
+                        sub.gradingStatus === "pending_manual";
+                      const isGraded = !isPendingEssay && sub.status === "graded";
+                      const gradingHref =
+                        sub.gradingUrl ||
+                        (sub.targetId
+                          ? `/guru/assignments/${sub.targetId}/submissions`
+                          : sub.assignmentId?._id
+                            ? `/guru/assignments/${sub.assignmentId._id}/submissions`
+                            : "/guru/grades");
+
+                      return (
+                        <tr key={sub._id} className="hover:bg-slate-50 transition">
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700 text-[10px]">
+                                {studentName.substring(0, 2).toUpperCase() || "SW"}
+                              </div>
+                              <span className="font-medium text-slate-800 whitespace-nowrap">
+                                {studentName}
+                              </span>
                             </div>
-                            <span className="font-medium text-slate-800">
-                              {sub.studentId?.name || "Siswa"}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 max-w-xs truncate">
-                          {sub.assignmentId?.title || "Tugas"}
-                        </td>
-                        <td className="py-3 px-3 text-slate-400">
-                          {new Date(sub.submittedAt).toLocaleDateString("id-ID", {
-                            day: "numeric",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {sub.status === "graded" ? (
-                            <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
-                              Dinilai ({sub.score})
-                            </span>
-                          ) : (
-                            <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700">
-                              Tertunda
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <Link
-                            href={`/guru/assignments/${sub.assignmentId?._id}/submissions`}
-                            className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
-                          >
-                            Nilai
-                          </Link>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                          <td className="py-3 px-3 text-slate-700 max-w-[200px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                  isQuiz
+                                    ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {isQuiz ? "Kuis" : "Tugas"}
+                              </span>
+                              <span className="truncate font-medium" title={title}>
+                                {title}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 max-w-[160px]">
+                            <div className="truncate font-medium text-slate-700" title={courseClassName}>
+                              {courseClassName}
+                            </div>
+                            {showRombelSub && (
+                              <div className="truncate text-[10px] text-slate-400">
+                                {sub.rombelName}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-slate-400 whitespace-nowrap">
+                            {new Date(sub.submittedAt).toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {isPendingEssay ? (
+                              <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
+                                Menunggu Penilaian Essay
+                              </span>
+                            ) : isGraded ? (
+                              <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                                {sub.score !== null && sub.score !== undefined
+                                  ? `Dinilai (${sub.score})`
+                                  : "Dinilai"}
+                              </span>
+                            ) : sub.status === "late" ? (
+                              <span className="inline-flex rounded-full bg-rose-50 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700 border border-rose-200">
+                                Terlambat
+                              </span>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
+                                Tertunda
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <Link
+                              href={gradingHref}
+                              className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
+                            >
+                              {isPendingEssay ? "Nilai Essay" : isGraded ? "Lihat" : "Nilai"}
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

@@ -324,28 +324,29 @@ export function formatFinalizedQuizResult(
   ).length;
   const incorrectCount = Math.max(0, totalQuestions - correctCount - pendingEssayCount);
 
+  const isPending = resolved.isPendingManual;
+
   return {
     submissionId: String(submission._id),
     quizId: String(quiz._id),
     assignmentId: assignment?._id ? String(assignment._id) : null,
-    rawScore: resolved.rawScore ?? 0,
+    rawScore: isPending ? null : (resolved.rawScore ?? 0),
     maxRawScore: resolved.maxRawScore,
-    objectiveRawScore: resolved.objectiveRawScore,
-    essayRawScore: resolved.essayRawScore,
-    normalizedScore: resolved.normalizedScore,
-    provisionalScore: resolved.provisionalScore,
+    objectiveRawScore: isPending ? null : resolved.objectiveRawScore,
+    essayRawScore: isPending ? null : resolved.essayRawScore,
+    normalizedScore: isPending ? null : resolved.normalizedScore,
+    provisionalScore: isPending ? null : resolved.provisionalScore,
     gradingStatus: resolved.gradingStatus,
-    isPendingManual: resolved.isPendingManual,
-    score: resolved.isPendingManual
-      ? null
-      : (resolved.normalizedScore ?? submission.score ?? 0),
+    isPendingManual: isPending,
+    score: isPending ? null : (resolved.normalizedScore ?? submission.score ?? 0),
     maxScore: 100,
-    correctCount,
-    incorrectCount,
+    feedback: isPending ? null : (submission.feedback || null),
+    correctCount: isPending ? null : correctCount,
+    incorrectCount: isPending ? null : incorrectCount,
     pendingEssayCount,
     totalQuestions,
     submittedAt: submission.submittedAt,
-    gradedAt: submission.gradedAt || null,
+    gradedAt: isPending ? null : (submission.gradedAt || null),
     attemptStatus: submission.attemptStatus || "submitted",
     terminationReason: submission.terminationReason || "normal_submit",
     terminatedAt: submission.terminatedAt || submission.submittedAt || null,

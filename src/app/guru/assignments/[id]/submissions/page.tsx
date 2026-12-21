@@ -161,7 +161,24 @@ export default function GoogleClassroomSubmissionsPage({
             )
           );
           if (json.data.items && json.data.items.length > 0) {
-            setSelectedStudentId(json.data.items[0].student._id);
+            const urlParams =
+              typeof window !== "undefined"
+                ? new URLSearchParams(window.location.search)
+                : null;
+            const requestedStudentId = urlParams?.get("studentId");
+            const requestedSubmissionId = urlParams?.get("submissionId");
+            const matchedItem = json.data.items.find(
+              (item: SubmissionData) =>
+                (requestedSubmissionId &&
+                  String(item.submissionId || "") === requestedSubmissionId) ||
+                (requestedStudentId &&
+                  String(item.student?._id || "") === requestedStudentId)
+            );
+            setSelectedStudentId(
+              matchedItem
+                ? matchedItem.student._id
+                : json.data.items[0].student._id
+            );
           }
         } else {
           setError(json.message || "Gagal memuat data submisi");
@@ -225,25 +242,27 @@ export default function GoogleClassroomSubmissionsPage({
           },
         ];
       }
-      // Recompute total raw score & normalized 0-100 score across all quiz questions
-      const totalRawFromQuestions = updated.reduce(
-        (sum, a) => sum + (typeof a.scoreAwarded === "number" ? a.scoreAwarded : 0),
-        0
-      );
-      const maxRaw =
-        assignment?.quiz?.maxRawScore ||
-        assignment?.maxRawScore ||
-        assignment?.quiz?.totalPoints ||
-        100;
-      const norm =
-        maxRaw > 0
-          ? Math.round(
-              (Math.max(0, Math.min(100, (totalRawFromQuestions / maxRaw) * 100)) +
-                Number.EPSILON) *
-                100
-            ) / 100
-          : 0;
-      setCurrentScore(String(norm));
+      // Recompute suggested normalized 0-100 score ONLY if not already published
+      if (selectedItem?.status !== "graded") {
+        const totalRawFromQuestions = updated.reduce(
+          (sum, a) => sum + (typeof a.scoreAwarded === "number" ? a.scoreAwarded : 0),
+          0
+        );
+        const maxRaw =
+          assignment?.quiz?.maxRawScore ||
+          assignment?.maxRawScore ||
+          assignment?.quiz?.totalPoints ||
+          100;
+        const norm =
+          maxRaw > 0
+            ? Math.round(
+                (Math.max(0, Math.min(100, (totalRawFromQuestions / maxRaw) * 100)) +
+                  Number.EPSILON) *
+                  100
+              ) / 100
+            : 0;
+        setCurrentScore(String(norm));
+      }
       return updated;
     });
   }
@@ -306,6 +325,8 @@ export default function GoogleClassroomSubmissionsPage({
         studentId: selectedItem.student._id,
         feedback: currentFeedback,
         quizAnswers: editingQuizAnswers,
+        asDraft,
+        publish: !asDraft,
       };
 
       if (asDraft) {
@@ -325,10 +346,8 @@ export default function GoogleClassroomSubmissionsPage({
       if (json.success) {
         setSaveNotification(
           asDraft
-            ? "Draft nilai berhasil disimpan"
-            : json.data?.gradingStatus === "pending_manual"
-              ? "Nilai sementara disimpan (masih ada soal essay belum dinilai)"
-              : "Nilai berhasil dikembalikan ke siswa!"
+            ? "Progress penilaian disimpan (belum diterbitkan ke siswa)"
+            : "Nilai akhir berhasil diterbitkan ke siswa!"
         );
         // Update local state from authoritative backend response
         const savedSub = json.data;
@@ -1074,54 +1093,101 @@ export default function GoogleClassroomSubmissionsPage({
                   )}
                 </div>
 
-                {/* Score Input Card matching Google Classroom + Raw Score Breakdown for Quizzes */}
-                {assignment.type === "kuis" && (
-                  <div className="rounded-xl border border-blue-200/70 bg-blue-50/40 p-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Skor Mentah (Raw):</span>
-                      <span className="font-bold text-slate-900">
-                        {editingQuizAnswers.length > 0
-                          ? Math.round(
-                              (editingQuizAnswers.reduce(
-                                (sum, a) =>
-                                  sum +
-                                  (typeof a.scoreAwarded === "number" ? a.scoreAwarded : 0),
-                                0
-                              ) +
-                                Number.EPSILON) *
-                                100
-                            ) / 100
-                          : (selectedItem.rawScore ?? 0)}{" "}
-                        /{" "}
-                        {assignment.quiz?.maxRawScore ??
-                          selectedItem.maxRawScore ??
-                          assignment.maxRawScore ??
-                          100}{" "}
-                        Poin
-                      </span>
+                {/* Score Breakdown for Quizzes (PG Otomatis, Essay Manual, Status, Nilai Akhir) */}
+                {assignment.type === "kuis" && (() => {
+                  const pgMax = assignment.quiz?.objectiveMaxRawScore ?? 0;
+                  const pgEarned = selectedItem.objectiveRawScore ?? 0;
+                  const pgNormalized =
+                    pgMax > 0 ? Math.round((pgEarned / pgMax) * 10000) / 100 : null;
+                  const essayQuestions = (assignment.quiz?.questions || []).filter(
+                    (q) => q.type === "essay"
+                  );
+                  const essayMax = assignment.quiz?.essayMaxRawScore ?? 0;
+                  const essayAnswers = editingQuizAnswers.filter(
+                    (a) => a.questionType === "essay"
+                  );
+                  const allEssaysGraded =
+                    essayQuestions.length === 0 ||
+                    essayQuestions.every((eq) => {
+                      const ans = essayAnswers.find((a) => a.questionId === eq.id);
+                      return (
+                        ans &&
+                        ans.scoreAwarded !== null &&
+                        ans.scoreAwarded !== undefined &&
+                        ans.isGraded !== false
+                      );
+                    });
+                  const essayEarned = essayAnswers.reduce(
+                    (sum, a) =>
+                      sum + (typeof a.scoreAwarded === "number" ? a.scoreAwarded : 0),
+                    0
+                  );
+                  const isPublishedToStudent = selectedItem.status === "graded";
+
+                  return (
+                    <div className="rounded-xl border border-blue-200/70 bg-blue-50/40 p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-600">
+                          Nilai PG Otomatis:
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {pgNormalized !== null ? `${pgNormalized} / 100` : "-"}{" "}
+                          <span className="text-[10px] font-normal text-slate-500">
+                            ({pgEarned}/{pgMax} poin)
+                          </span>
+                        </span>
+                      </div>
+                      {essayQuestions.length > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-600">
+                            Nilai Essay Manual:
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {allEssaysGraded
+                              ? `${Math.round((essayEarned + Number.EPSILON) * 100) / 100} / ${essayMax} poin`
+                              : "Menunggu penilaian"}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-600">
+                          Status Penilaian:
+                        </span>
+                        <span
+                          className={`font-bold ${
+                            isPublishedToStudent
+                              ? "text-emerald-700"
+                              : allEssaysGraded
+                                ? "text-blue-700"
+                                : "text-amber-700"
+                          }`}
+                        >
+                          {isPublishedToStudent
+                            ? "Diterbitkan ke Siswa"
+                            : allEssaysGraded
+                              ? "Siap Diterbitkan (Draft)"
+                              : "Menunggu Penilaian Essay"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-blue-100 pt-1.5">
+                        <span className="font-semibold text-slate-600">
+                          Nilai Akhir Siswa:
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {isPublishedToStudent
+                            ? `${selectedItem.score ?? 0} / 100`
+                            : "Belum diterbitkan"}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Status Penilaian:</span>
-                      <span
-                        className={`font-bold ${
-                          selectedItem.isPendingManual ||
-                          selectedItem.gradingStatus === "pending_manual"
-                            ? "text-amber-700"
-                            : "text-emerald-700"
-                        }`}
-                      >
-                        {selectedItem.isPendingManual ||
-                        selectedItem.gradingStatus === "pending_manual"
-                          ? "Menunggu Penilaian Essay"
-                          : "Selesai Dinilai"}
-                      </span>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="flex items-center justify-between rounded-xl border border-border bg-muted/20 p-3">
                   <span className="text-xs font-semibold text-foreground">
-                    {assignment.type === "kuis" ? "Nilai Akhir (0-100):" : "Nilai:"}
+                    {assignment.type === "kuis"
+                      ? "Nilai Akhir yang Akan Ditampilkan (0-100):"
+                      : "Nilai:"}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -1180,7 +1246,7 @@ export default function GoogleClassroomSubmissionsPage({
                       onClick={() => handleSaveGrade(true)}
                       className="flex-1 text-xs"
                     >
-                      Draft
+                      Simpan Progress
                     </Button>
                     <Button
                       type="button"
@@ -1189,7 +1255,11 @@ export default function GoogleClassroomSubmissionsPage({
                       onClick={() => handleSaveGrade(false)}
                       className="flex-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
                     >
-                      {savingGrade ? "Menyimpan..." : "Kembalikan Nilai"}
+                      {savingGrade
+                        ? "Menyimpan..."
+                        : assignment.type === "kuis"
+                          ? "Publikasikan Nilai Akhir"
+                          : "Kembalikan Nilai"}
                     </Button>
                   </div>
                 )}

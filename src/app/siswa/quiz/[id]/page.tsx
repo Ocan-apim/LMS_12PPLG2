@@ -55,8 +55,9 @@ interface QuizResult {
   essayRawScore?: number | null;
   gradingStatus?: "not_started" | "pending_manual" | "completed" | "invalid_max_score";
   isPendingManual?: boolean;
-  correctCount: number;
-  incorrectCount: number;
+  feedback?: string | null;
+  correctCount: number | null;
+  incorrectCount: number | null;
   pendingEssayCount?: number;
   totalQuestions: number;
   submittedAt?: string;
@@ -1104,28 +1105,29 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
                           : terminationReason === "time_expired"
                             ? "Status: Selesai (Waktu Habis)"
                             : result?.isPendingManual || result?.gradingStatus === "pending_manual"
-                              ? "Status: Menunggu Penilaian Manual Essay"
+                              ? "Status: Menunggu Penilaian Guru"
                               : "Status: Sudah Dikerjakan"}
                     </p>
                     {result && (
                       <div className="mt-1.5 space-y-1 text-sm font-bold text-slate-800">
                         {result.isPendingManual || result.gradingStatus === "pending_manual" ? (
                           <p className="text-xs font-semibold text-amber-800">
-                            Skor Akhir (Sementara):{" "}
-                            <span className="font-extrabold">
-                              {result.provisionalScore ?? 0}
-                            </span>{" "}
-                            / 100 (Menunggu Penilaian Essay oleh Guru) &bull; Benar:{" "}
-                            {result.correctCount} &bull; Salah: {result.incorrectCount}
+                            Jawaban Anda telah tersimpan. Nilai akhir akan ditampilkan setelah guru menilai dan menerbitkan hasil.
                           </p>
                         ) : (
                           <p>
                             Skor Akhir:{" "}
                             <span className="text-[#00796f] font-extrabold">
-                              {result.normalizedScore ?? result.score ?? 0}
+                              {result.score ?? result.normalizedScore ?? 0}
                             </span>{" "}
-                            / 100 &bull; Benar: {result.correctCount} &bull; Salah:{" "}
-                            {result.incorrectCount}
+                            / 100
+                            {result.correctCount !== null && result.incorrectCount !== null && (
+                              <>
+                                {" "}
+                                &bull; Benar: {result.correctCount} &bull; Salah:{" "}
+                                {result.incorrectCount}
+                              </>
+                            )}
                           </p>
                         )}
                       </div>
@@ -1699,58 +1701,62 @@ export default function SiswaQuizTakePage({ params }: PageProps) {
             )}
 
             {/* Score Metrics Grid */}
-            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {/* Benar */}
-              <div className="rounded-xl border border-emerald-100 bg-[#f4fbf8] p-5 text-center">
-                <CheckCircle2 className="mx-auto size-6 text-[#00796f]" />
-                <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-[#00796f]">
-                  Benar
+            {result.isPendingManual || result.gradingStatus === "pending_manual" ? (
+              <div className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-2">
+                <Clock className="mx-auto size-8 text-amber-600" />
+                <p className="text-sm font-extrabold uppercase tracking-wider text-amber-800">
+                  Menunggu Penilaian Guru
                 </p>
-                <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-[#00796f]">
-                  {result.correctCount} Soal
-                </p>
-              </div>
-
-              {/* Salah */}
-              <div className="rounded-xl border border-red-100 bg-red-50/60 p-5 text-center">
-                <XCircle className="mx-auto size-6 text-red-500" />
-                <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-red-600">
-                  Salah
-                </p>
-                <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-red-600">
-                  {result.incorrectCount} Soal
+                <p className="text-xs font-medium text-amber-800 leading-relaxed max-w-md mx-auto">
+                  Jawaban kuis Anda telah tersimpan dengan aman. Kuis ini memiliki soal essay yang sedang diperiksa oleh guru. Nilai akhir akan ditampilkan setelah guru menerbitkan hasil penilaian.
                 </p>
               </div>
-
-              {/* Skor Akhir */}
-              <div className="rounded-xl border border-[#d9cfee] bg-[#fbf8ff] p-5 text-center">
-                <Award className="mx-auto size-6 text-[#674ce7]" />
-                <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-[#674ce7]">
-                  {result.isPendingManual || result.gradingStatus === "pending_manual"
-                    ? "Skor Akhir (Sementara)"
-                    : "Skor Akhir"}
-                </p>
-                {result.isPendingManual || result.gradingStatus === "pending_manual" ? (
-                  <div>
-                    <p className="mt-1 font-[family-name:var(--font-display)] text-xl font-black text-amber-700">
-                      {result.provisionalScore ?? 0} / 100
+            ) : (
+              <>
+                <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {/* Benar */}
+                  <div className="rounded-xl border border-emerald-100 bg-[#f4fbf8] p-5 text-center">
+                    <CheckCircle2 className="mx-auto size-6 text-[#00796f]" />
+                    <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-[#00796f]">
+                      Benar
                     </p>
-                    <p className="mt-1 text-[10px] font-bold text-amber-700">
-                      Menunggu Penilaian Essay
+                    <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-[#00796f]">
+                      {result.correctCount !== null ? `${result.correctCount} Soal` : "-"}
                     </p>
                   </div>
-                ) : (
-                  <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-[#674ce7]">
-                    {result.normalizedScore ?? result.score ?? 0} / 100
-                  </p>
-                )}
-              </div>
-            </div>
 
-            {(result.isPendingManual || result.gradingStatus === "pending_manual") && (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-800">
-                Kuis ini memiliki soal essay yang memerlukan penilaian manual dari guru. Nilai akhir (skala 0–100) akan diperbarui secara otomatis setelah guru menilai jawaban essay Anda.
-              </div>
+                  {/* Salah */}
+                  <div className="rounded-xl border border-red-100 bg-red-50/60 p-5 text-center">
+                    <XCircle className="mx-auto size-6 text-red-500" />
+                    <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-red-600">
+                      Salah
+                    </p>
+                    <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-red-600">
+                      {result.incorrectCount !== null ? `${result.incorrectCount} Soal` : "-"}
+                    </p>
+                  </div>
+
+                  {/* Skor Akhir */}
+                  <div className="rounded-xl border border-[#d9cfee] bg-[#fbf8ff] p-5 text-center">
+                    <Award className="mx-auto size-6 text-[#674ce7]" />
+                    <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wide text-[#674ce7]">
+                      Skor Akhir
+                    </p>
+                    <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-black text-[#674ce7]">
+                      {result.score ?? result.normalizedScore ?? 0} / 100
+                    </p>
+                  </div>
+                </div>
+
+                {result.feedback && (
+                  <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/60 p-4 text-left text-xs text-blue-900">
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-blue-700 mb-1">
+                      Catatan / Feedback Guru
+                    </p>
+                    <p className="whitespace-pre-line leading-relaxed">{result.feedback}</p>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Action Buttons */}

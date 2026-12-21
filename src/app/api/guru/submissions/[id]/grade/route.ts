@@ -37,6 +37,7 @@ export async function POST(req: Request, context: RouteContext) {
       quizAnswers,
       essayScores,
       asDraft,
+      publish,
     } = body;
 
     let sub: any = null;
@@ -244,31 +245,57 @@ export async function POST(req: Request, context: RouteContext) {
       sub.objectiveRawScore = evalResult.objectiveRawScore;
       sub.essayRawScore = evalResult.essayRawScore;
       sub.provisionalScore = evalResult.provisionalScore;
-      sub.gradingStatus = evalResult.gradingStatus;
 
-      const isSavingAsDraft = Boolean(asDraft) || (draftScore !== undefined && score === undefined);
+      const hasEssayQuestions = quiz.questions.some(
+        (q: any) => q?.type === "essay"
+      );
+      const isSavingAsDraft =
+        Boolean(asDraft) ||
+        publish === false ||
+        (draftScore !== undefined && score === undefined && publish !== true);
 
-      if (evalResult.gradingStatus === "completed" && !isSavingAsDraft) {
-        sub.normalizedScore = evalResult.normalizedScore;
-        sub.score = evalResult.normalizedScore;
+      // For quizzes with essay questions, ONLY an explicit `publish: true` action
+      // may release the final score to students. Saving essay grades or drafts
+      // must never auto-publish.
+      const isExplicitPublish = hasEssayQuestions
+        ? publish === true
+        : !isSavingAsDraft && evalResult.gradingStatus === "completed";
+
+      if (isExplicitPublish) {
+        const hasManualFinalScore =
+          score !== undefined &&
+          score !== null &&
+          score !== "" &&
+          Number.isFinite(Number(score));
+        const confirmedFinalScore = hasManualFinalScore
+          ? roundScore(Math.max(0, Math.min(100, Number(score))))
+          : (evalResult.normalizedScore ?? evalResult.provisionalScore ?? 0);
+
+        sub.normalizedScore = confirmedFinalScore;
+        sub.score = confirmedFinalScore;
         sub.draftScore = null;
+        sub.gradingStatus = "completed";
         sub.status = "graded";
         sub.gradedAt = new Date();
+      } else if (wasAlreadyGraded) {
+        // Reopening / saving notes on an already published submission without
+        // explicit re-publish must preserve the published score & status.
+        sub.gradingStatus = "completed";
+        sub.status = "graded";
       } else {
-        // Still pending manual essay grading or saved as draft
-        sub.normalizedScore =
-          evalResult.gradingStatus === "completed"
-            ? evalResult.normalizedScore
-            : null;
-        sub.score =
-          evalResult.gradingStatus === "completed" && !isSavingAsDraft
-            ? evalResult.normalizedScore
-            : null;
-        sub.draftScore = evalResult.provisionalScore;
-        if (evalResult.gradingStatus === "pending_manual") {
+        // Still pending manual grading or saved as draft — never publish score to student
+        sub.normalizedScore = null;
+        sub.score = null;
+        sub.gradingStatus = "pending_manual";
+        sub.draftScore =
+          draftScore !== undefined &&
+          draftScore !== null &&
+          draftScore !== "" &&
+          Number.isFinite(Number(draftScore))
+            ? roundScore(Math.max(0, Math.min(100, Number(draftScore))))
+            : evalResult.provisionalScore;
+        if (sub.status === "graded" || !sub.status) {
           sub.status = "turned_in";
-        } else if (status) {
-          sub.status = status;
         }
       }
     } else {
